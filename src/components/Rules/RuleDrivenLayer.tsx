@@ -1426,7 +1426,7 @@ declutterLabelMeta.set(req.id, { styleKey, plan: (clickPlan && (clickPlan as any
       {showFloorUI && (
         <AppCard
           style={{ position: 'fixed', top: 80, right: 16, zIndex: 2147483647, pointerEvents: 'auto' }}
-          className="bg-white/90 border border-gray-200 p-2 w-28"
+          className="bg-white border border-gray-200 p-2 w-28"
           onMouseDown={(e) => e.stopPropagation()}
           onDoubleClick={(e) => e.stopPropagation()}
           onWheel={(e) => e.stopPropagation()}

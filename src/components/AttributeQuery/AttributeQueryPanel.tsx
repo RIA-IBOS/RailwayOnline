@@ -1,8 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent } from 'react';
-import { X, Filter, Search, Plus, Trash2 } from 'lucide-react';
-import AppCard from '@/components/ui/AppCard';
+import { Filter, Search, Plus, Trash2 } from 'lucide-react';
 import AppButton from '@/components/ui/AppButton';
+import AppPanel, {
+  appPanelListRowClassName,
+  appPanelPrimaryButtonClassName,
+  appPanelSecondaryButtonClassName,
+  appPanelSectionClassName,
+} from '@/components/ui/AppPanel';
 
 import { getRuleSearchPool } from '@/components/Rules/ruleSearchRegistry';
 import { getValueByPath, pickIdFieldValue, type FeatureRecord } from '@/components/Rules/renderRules';
@@ -275,26 +280,23 @@ export function AttributeQueryPanel({
   };
 
   return (
-    <AppCard className="bg-white/95 w-96 max-w-[92vw]">
-      <div className="flex items-center justify-between px-4 py-3 border-b flex-shrink-0">
-        <div className="flex items-center gap-2">
-          <Filter className="w-4 h-4 text-emerald-600" />
-          <h3 className="font-bold text-gray-800">按属性查询</h3>
-        </div>
-        <AppButton onClick={close} className="p-1.5 text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded" title="关闭">
-          <X className="w-4 h-4" />
-        </AppButton>
-      </div>
-
-      <div className="p-3 border-b">
+    <AppPanel
+      title="按属性查询"
+      subtitle="针对当前世界规则要素做快速筛选"
+      icon={<Filter className="h-4 w-4 text-emerald-600" />}
+      size="wide"
+      onClose={close}
+      bodyClassName="flex-1 min-h-0 overflow-y-auto p-4 space-y-3"
+    >
+      <section className={`${appPanelSectionClassName} p-3`}>
         <div className="space-y-2">
           {rows.map((row, idx) => (
             <div key={row.id} className="grid grid-cols-12 gap-2 items-center">
               {idx === 0 ? (
-                <div className="col-span-2 text-[11px] text-gray-500">条件</div>
+                <div className="col-span-2 text-[11px] text-slate-500">条件</div>
               ) : (
                 <select
-                  className="col-span-2 px-2 py-1.5 border rounded text-sm bg-white"
+                  className="col-span-2 rounded-2xl border border-slate-200 bg-white px-2 py-1.5 text-sm"
                   value={row.join}
                   onChange={(e) =>
                     setRows((p) => p.map((x) => (x.id === row.id ? { ...x, join: e.target.value as Join } : x)))
@@ -308,7 +310,7 @@ export function AttributeQueryPanel({
 
               <input
                 ref={idx === 0 ? inputRef : undefined}
-                className="col-span-4 px-2 py-1.5 border rounded text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                className="col-span-4 rounded-2xl border border-slate-200 bg-white px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
                 placeholder="字段（如 Class / tags.Kind）"
                 value={row.field}
                 onChange={(e) => setRows((p) => p.map((x) => (x.id === row.id ? { ...x, field: e.target.value } : x)))}
@@ -316,7 +318,7 @@ export function AttributeQueryPanel({
               />
 
               <select
-                className="col-span-2 px-2 py-1.5 border rounded text-sm bg-white"
+                className="col-span-2 rounded-2xl border border-slate-200 bg-white px-2 py-1.5 text-sm"
                 value={row.op}
                 onChange={(e) => setRows((p) => p.map((x) => (x.id === row.id ? { ...x, op: e.target.value as Op } : x)))}
               >
@@ -329,7 +331,7 @@ export function AttributeQueryPanel({
               </select>
 
               <input
-                className="col-span-3 px-2 py-1.5 border rounded text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                className="col-span-3 rounded-2xl border border-slate-200 bg-white px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
                 placeholder="值"
                 value={row.value}
                 onChange={(e) => setRows((p) => p.map((x) => (x.id === row.id ? { ...x, value: e.target.value } : x)))}
@@ -338,52 +340,53 @@ export function AttributeQueryPanel({
 
               <AppButton
                 onClick={() => setRows((p) => (p.length <= 1 ? p : p.filter((x) => x.id !== row.id)))}
-                className="col-span-1 p-1.5 border rounded bg-white hover:bg-gray-50 text-gray-600 disabled:opacity-50"
+                className={`col-span-1 h-9 w-9 p-0 ${appPanelSecondaryButtonClassName}`}
                 disabled={rows.length <= 1}
                 title="删除此行"
               >
-                <Trash2 className="w-4 h-4" />
+                <Trash2 className="h-4 w-4" />
               </AppButton>
             </div>
           ))}
         </div>
-        <div className="flex items-center justify-between mt-2">
-          <div className="text-[11px] text-gray-500">范围：当前世界预加载池（含临时挂载）</div>
+
+        <div className="mt-3 flex items-center justify-between gap-3">
+          <div className="text-[11px] text-slate-500">范围：当前世界预加载池（含临时挂载）</div>
           <div className="flex items-center gap-2">
             <AppButton
               onClick={() => setRows((p) => [...p, makeRow('INTERSECT')])}
-              className="px-2 py-1 text-xs border rounded bg-white hover:bg-gray-50 text-gray-600 flex items-center gap-1"
+              className={`px-3 py-1.5 text-xs ${appPanelSecondaryButtonClassName}`}
               title="添加条件"
             >
-              <Plus className="w-3 h-3" />
+              <Plus className="h-3 w-3" />
               添加
             </AppButton>
             <AppButton
               onClick={resetAll}
-              className="px-2 py-1 text-xs border rounded bg-white hover:bg-gray-50 text-gray-600"
+              className={`px-3 py-1.5 text-xs ${appPanelSecondaryButtonClassName}`}
               title="清空"
             >
               清空
             </AppButton>
             <AppButton
               onClick={runSearch}
-              className="px-2 py-1 text-xs rounded bg-emerald-600 hover:bg-emerald-700 text-white flex items-center gap-1"
+              className={`px-3 py-1.5 text-xs ${appPanelPrimaryButtonClassName}`}
               title="搜索"
             >
-              <Search className="w-3 h-3" />
+              <Search className="h-3 w-3" />
               搜索
             </AppButton>
           </div>
         </div>
-      </div>
+      </section>
 
-      <div className="p-2 max-h-[50vh] overflow-auto">
+      <section className={`${appPanelSectionClassName} max-h-[50vh] overflow-auto p-2`}>
         {searched && results.length === 0 && (
-          <div className="text-sm text-gray-500 px-2 py-3">未找到匹配要素</div>
+          <div className="px-2 py-3 text-sm text-slate-500">未找到匹配要素</div>
         )}
 
         {results.length > 0 && (
-          <div className="text-[11px] text-gray-500 px-2 py-1">共 {results.length} 条（最多显示 200 条）</div>
+          <div className="px-2 py-1 text-[11px] text-slate-500">共 {results.length} 条（最多显示 200 条）</div>
         )}
 
         <div className="space-y-1">
@@ -402,19 +405,19 @@ export function AttributeQueryPanel({
                     ruleRecord: r,
                   });
                 }}
-                className="w-full px-2 py-2 text-left rounded hover:bg-gray-50 flex items-center justify-between"
+                className={`${appPanelListRowClassName} flex items-center justify-between`}
                 title="定位并打开信息卡"
               >
                 <div className="min-w-0">
-                  <div className="text-sm text-gray-800 truncate">{name}</div>
-                  <div className="text-[11px] text-gray-500 truncate">{subtitle}</div>
+                  <div className="truncate text-sm text-slate-800">{name}</div>
+                  <div className="truncate text-[11px] text-slate-500">{subtitle}</div>
                 </div>
-                <div className="text-[11px] text-emerald-600 flex-shrink-0">定位</div>
+                <div className="shrink-0 text-[11px] text-emerald-600">定位</div>
               </AppButton>
             );
           })}
         </div>
-      </div>
-    </AppCard>
+      </section>
+    </AppPanel>
   );
 }

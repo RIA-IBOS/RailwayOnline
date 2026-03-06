@@ -14,7 +14,6 @@
 
 import { useState, useRef, useEffect, useMemo, useCallback } from 'react';
 import {
-  X,
   ArrowUpDown,
   Search as SearchIcon,
   Train,
@@ -55,6 +54,7 @@ import { listHubReturnPoints } from './teleportHubReturnPoints';
 import type { RouteHighlightData, RouteStyledSegment, RouteStationMarker } from '@/components/Map/RouteHighlightLayer';
 import AppButton from '@/components/ui/AppButton';
 import AppCard from '@/components/ui/AppCard';
+import AppPanel, { appPanelPrimaryButtonClassName, appPanelSecondaryButtonClassName } from '@/components/ui/AppPanel';
 
 import {
   getRuleSearchPool,
@@ -1367,32 +1367,29 @@ if (travelMode === 'road') {
   const hasResult = !!(resultLegacy || resultRailNew || resultTeleportNew || resultRoad);
 
   return (
-    <AppCard className="relative w-full sm:w-72 max-h-[70vh] sm:max-h-[82vh] flex flex-col">
+    <AppPanel
+      title="路径规划"
+      subtitle="在铁路、道路与传送方案之间快速比较"
+      icon={<Route className="h-4 w-4 text-blue-600" />}
+      size="wide"
+      onClose={() => {
+        closeAndResetPick();
+        onClose();
+      }}
+      className="relative max-h-[70vh] sm:max-h-[82vh]"
+      bodyClassName="flex-1 min-h-0 p-0"
+    >
       {searchProgressOpen && (
-        <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/20">
-          <AppCard className="p-4 w-[240px]">
-            <div className="text-sm text-gray-800 font-semibold mb-1">请稍候</div>
-            <div className="text-xs text-gray-600">{searchProgressText}</div>
-            <div className="mt-3 h-1 w-full bg-gray-200 rounded overflow-hidden">
-              <div className="h-1 w-1/2 bg-blue-400 animate-pulse" />
+        <div className="absolute inset-0 z-50 flex items-center justify-center bg-slate-950/10">
+          <AppCard className="w-[260px] p-4">
+            <div className="mb-1 text-sm font-semibold text-slate-800">请稍候</div>
+            <div className="text-xs text-slate-600">{searchProgressText}</div>
+            <div className="mt-3 h-1 w-full overflow-hidden rounded-full bg-slate-200">
+              <div className="h-1 w-1/2 animate-pulse rounded-full bg-blue-500" />
             </div>
           </AppCard>
         </div>
       )}
-      {/* 标题 */}
-      <div className="flex items-center justify-between px-4 py-3 border-b flex-shrink-0">
-        <h3 className="font-bold text-gray-800">路径规划</h3>
-        <AppButton
-          onClick={() => {
-            closeAndResetPick();
-            onClose();
-          }}
-          className="p-1.5 text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded"
-          title="关闭"
-        >
-          <X className="w-4 h-4" />
-        </AppButton>
-      </div>
 
       {/* 模式选择 */}
       <div className="flex border-b">
@@ -1441,7 +1438,7 @@ if (travelMode === 'road') {
                 <AppButton
                   onClick={() => togglePick('start')}
                   disabled={blockMapPick}
-                  className={`px-2 py-0.5 text-xs rounded border flex items-center gap-1 ${
+                  className={`px-2 py-0.5 text-xs rounded-2xl border flex items-center gap-1 ${
                     mapPickTarget === 'start' ? 'bg-blue-50 text-blue-700 border-blue-300' : 'bg-white text-gray-600 border-gray-200'
                   } ${blockMapPick ? 'opacity-60 cursor-not-allowed' : 'hover:bg-gray-50'}`}
                   title={blockMapPick ? '测量工具启用时不可图上选取；测绘启用时仅在未启用临时挂载时禁止' : '图上选取起点'}
@@ -1454,7 +1451,7 @@ if (travelMode === 'road') {
           </div>
           <AppButton
             onClick={handleSwap}
-            className="mt-6 p-1.5 text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded"
+            className={`mt-6 h-9 w-9 p-0 text-gray-500 ${appPanelSecondaryButtonClassName}` }
             title="交换起终点"
           >
             <ArrowUpDown className="w-4 h-4" />
@@ -1595,7 +1592,7 @@ if (travelMode === 'road') {
           <AppButton
             onClick={() => void handleSearch()}
             disabled={!startPoint || !endPoint || searching}
-            className="px-4 py-1.5 bg-blue-500 text-white rounded hover:bg-blue-600 disabled:bg-gray-300 disabled:cursor-not-allowed text-xs font-medium"
+            className={`px-4 py-1.5 text-xs font-medium disabled:bg-gray-300 disabled:cursor-not-allowed ${appPanelPrimaryButtonClassName}`}
           >
             {searching ? '搜索中...' : '搜索'}
           </AppButton>
@@ -2249,7 +2246,7 @@ if (travelMode === 'road') {
           )}
         </div>
       )}
-    </AppCard>
+    </AppPanel>
   );
 }
 

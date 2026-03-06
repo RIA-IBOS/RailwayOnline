@@ -36,7 +36,7 @@ export default function ToolIconButton({
 }: ToolIconButtonProps) {
   const base =
     'relative group flex flex-col items-center justify-center h-9 w-9 p-1.5 transition-colors';
-  const inactive = 'bg-white/90 text-gray-600 hover:bg-gray-100';
+  const inactive = 'bg-white text-gray-600 hover:bg-gray-100';
   const disabledCls = 'bg-gray-100 text-gray-300 cursor-not-allowed';
   const activeCls = TONE_ACTIVE_CLASS[tone];
   const shadowCls = shadow ? 'shadow-lg' : '';

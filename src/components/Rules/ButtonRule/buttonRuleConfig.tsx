@@ -4,11 +4,12 @@ import { Building2, Leaf, Map, Home, Train, Zap, ShoppingCart, Route } from 'luc
 /**
  * 规则图层“分组开关”配置
  * - 修改这里即可增删按钮/规则
- * - 每个按钮的 criteria 默认使用 AND 逻辑：同时满足所有字段约束才会命中
+ * - 单个 criteria 默认使用 AND 逻辑：同时满足所有字段约束才会命中
+ * - criteriaAny 用于表达“多个子条件并集（OR）”
  */
 
 export type RuleButtonCriteria = {
-  /** featureInfo.Class（优先读取 record.meta.className） */
+  /** featureInfo.Class（优先读取 record.meta.Class） */
   Class?: string[];
   /**
    * 归一化 Kind（根据要素表自动映射）：
@@ -24,14 +25,18 @@ export type RuleButtonCriteria = {
   SKind2?: string[];
 };
 
-
 export type RuleButtonDef = {
   id: string;
   label: string;
   /** ToolIconButton 的 tone */
   tone: 'blue' | 'green' | 'cyan' | 'purple' | 'gray';
   icon: React.ReactNode;
-  criteria: RuleButtonCriteria;
+
+  /** 单组条件：组内为 AND */
+  criteria?: RuleButtonCriteria;
+
+  /** 多组条件：组间为 OR */
+  criteriaAny?: RuleButtonCriteria[];
 
   /**
    * 互斥规则（预备结构）：当开启本按钮时，若这些按钮当前为开启状态，则会被强制关闭。
@@ -49,7 +54,7 @@ export const RULE_BUTTON_DEFS: RuleButtonDef[] = [
     label: '铁路-新',
     tone: 'blue',
     icon: <Train className="w-5 h-5" />,
-    criteria: { Class: ['RLE','STA', 'STB', 'PLF', 'PFB', 'SBP', 'STF'] },
+    criteria: { Class: ['RLE', 'STA', 'STB', 'PLF', 'PFB', 'SBP', 'STF'] },
   },
   {
     id: 'road',
@@ -63,9 +68,13 @@ export const RULE_BUTTON_DEFS: RuleButtonDef[] = [
     label: '自然地理',
     tone: 'green',
     icon: <Leaf className="w-5 h-5" />,
-    // 覆盖自然要素：面（ISG）+ 线（ISL）。
-    // - 需要让 SearchBar 能对 NGF-WTR 等线要素自动打开对应开关并触发信息卡。
-    criteria: { Class: ['ISG', 'ISL'], Kind: ['NGF'] },
+    // 覆盖自然要素：
+    // - 面：ISG + Kind=NGF
+    // - 线：ISL（当前数据里部分 ISL 不携带 Kind/SKind，因此单独按 Class 收口）
+    criteriaAny: [
+      { Class: ['ISG'], Kind: ['NGF'] },
+      { Class: ['ISL'] },
+    ],
   },
   {
     id: 'settlement',
@@ -79,14 +88,15 @@ export const RULE_BUTTON_DEFS: RuleButtonDef[] = [
     label: '规划',
     tone: 'gray',
     icon: <Map className="w-5 h-5" />,
-    criteria: { Kind: ['ADM'], SKind: ['PLP'] },
+    // 规划既包含 ISP 点（PLP），也包含 ISG 面（PLZ）
+    criteria: { Kind: ['ADM'], SKind: ['PLP', 'PLZ'] },
   },
   {
     id: 'teleport_point',
     label: '传送点',
     tone: 'cyan',
     icon: <Zap className="w-5 h-5" />,
-    criteria: { Class: ['TPP','WRP'] },
+    criteria: { Class: ['TPP', 'WRP'] },
   },
   {
     id: 'trade_point',

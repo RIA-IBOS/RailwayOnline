@@ -10,6 +10,7 @@ import { getBureauName } from '@/lib/railwayParser';
 import { useDataStore } from '@/store/dataStore';
 import { RMPMapView } from './RMPMapView';
 import AppButton from '@/components/ui/AppButton';
+import AppCard from '@/components/ui/AppCard';
 
 // RMP 原始数据类型
 interface RMPData {
@@ -185,37 +186,32 @@ function LineCard({ line, onSelect }: { line: ParsedLine; onSelect?: (line: Pars
   const [expanded, setExpanded] = useState(false);
 
   return (
-    <div className="bg-white rounded-lg shadow-sm overflow-hidden">
+    <AppCard className="overflow-hidden">
       <AppButton
-        className="w-full px-4 py-3 flex items-center gap-3 text-left hover:bg-gray-50"
+        className="w-full px-4 py-3 flex items-center gap-3 text-left hover:bg-black/[0.04]"
         onClick={() => setExpanded(!expanded)}
       >
-        {/* 颜色标识 */}
         <div
           className="w-4 h-4 rounded-full flex-shrink-0"
           style={{ backgroundColor: line.color }}
         />
 
-        {/* 线路信息 */}
         <div className="flex-1 min-w-0">
-          <div className="font-medium text-gray-800">
+          <div className="font-medium text-slate-800">
             {line.bureau === 'RMP' ? `线路 ${line.line}` : `${line.bureau}-${line.line}`}
           </div>
-          <div className="text-xs text-gray-500">
+          <div className="text-xs text-slate-500">
             {line.stations.length} 站
           </div>
         </div>
 
-        {/* 展开/收起图标 */}
         <ChevronDown
-          className={`w-4 h-4 text-gray-400 transition-transform ${expanded ? 'rotate-180' : ''}`}
+          className={`w-4 h-4 text-slate-400 transition-transform ${expanded ? 'rotate-180' : ''}`}
         />
       </AppButton>
 
-      {/* 展开内容 */}
       {expanded && (
-        <div className="px-4 pb-3 border-t">
-          {/* 操作按钮 */}
+        <div className="px-4 pb-3 border-t border-black/[0.06]">
           {onSelect && (
             <AppButton
               onClick={() => onSelect(line)}
@@ -240,7 +236,7 @@ function LineCard({ line, onSelect }: { line: ParsedLine; onSelect?: (line: Pars
           </div>
         </div>
       )}
-    </div>
+    </AppCard>
   );
 }
 

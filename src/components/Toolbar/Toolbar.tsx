@@ -4,11 +4,12 @@
  */
 
 import { useState, useRef, useEffect } from 'react';
-import { Navigation, List, HelpCircle, Train, Home, Moon, X, User, Users, Map, Palette, Pencil, Settings, Filter } from 'lucide-react';
+import { Navigation, List, HelpCircle, Train, Home, Moon, User, Users, Map, Palette, Pencil, Settings, Filter } from 'lucide-react';
 import type { MapStyle } from '@/lib/cookies';
 import ToolIconButton from '@/components/Toolbar/ToolIconButton';
 import AppButton from '@/components/ui/AppButton';
 import AppCard from '@/components/ui/AppCard';
+import AppPanel, { appPanelSectionClassName } from '@/components/ui/AppPanel';
 
 interface ToolbarProps {
   onNavigationClick: () => void;
@@ -28,7 +29,7 @@ export function Toolbar({
   onSettingsClick,
 }: ToolbarProps) {
   return (
-    <AppCard className="bg-white/90 p-2 flex items-center gap-1">
+    <AppCard className="bg-white p-2 flex items-center gap-1">
       {/* 路径规划 */}
       <AppButton
         onClick={onNavigationClick}
@@ -205,49 +206,47 @@ interface AboutCardProps {
 
 export function AboutCard({ onClose }: AboutCardProps) {
   return (
-    <AppCard className="bg-white/90">
-      <div className="flex items-center justify-between px-4 py-3 border-b flex-shrink-0">
-        <h3 className="font-bold text-gray-800">关于</h3>
-        <AppButton
-          onClick={onClose}
-          className="p-1.5 text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded"
-          title="关闭"
-        >
-          <X className="w-4 h-4" />
-        </AppButton>
+    <AppPanel
+      title="关于"
+      subtitle="RIA 铁路在线地图项目与数据来源"
+      size="regular"
+      onClose={onClose}
+      bodyClassName="space-y-3 p-4 text-sm text-slate-600"
+    >
+      <div className={`${appPanelSectionClassName} border-yellow-200/80 bg-yellow-50/90 px-3 py-2 text-yellow-700`}>
+        该平台正在测试中
       </div>
-      <div className="p-4 text-xs text-gray-600 space-y-2">
-        <div className="bg-yellow-50 border border-yellow-200 rounded px-2 py-1 text-yellow-700">
-          该平台正在测试中
-        </div>
+
+      <div className={`${appPanelSectionClassName} space-y-2 p-4`}>
         <div>
-          <span className="font-medium text-gray-800">开发：</span>
+          <span className="font-medium text-slate-800">开发：</span>
           <span>Venti_Lynn</span>
         </div>
         <div>
-          <span className="font-medium text-gray-800">测绘/测量控件：</span>
+          <span className="font-medium text-slate-800">测绘/测量控件：</span>
           <span>Ozstk639</span>
         </div>
-        <div>
-          <span className="font-medium text-gray-800">数据来源：</span>
-          <div className="mt-1 space-y-0.5 text-gray-600">
-            <div>
-              <a href="https://satellite.ria.red/" target="_blank" rel="noopener noreferrer" className="text-blue-500 hover:underline">
-                莉亚红一号卫星
-              </a>
-            </div>
-            <div>秋月白</div>
-            <div>FY_杨</div>
-            <div>暗夜</div>
-            <div>
-              <a href="https://ria-data.vercel.app/" target="_blank" rel="noopener noreferrer" className="text-blue-500 hover:underline">
-                莉亚数据开放平台
-              </a>
-            </div>
+      </div>
+
+      <div className={`${appPanelSectionClassName} space-y-2 p-4`}>
+        <div className="font-medium text-slate-800">数据来源</div>
+        <div className="space-y-1 text-sm text-slate-600">
+          <div>
+            <a href="https://satellite.ria.red/" target="_blank" rel="noopener noreferrer" className="text-blue-600 hover:underline">
+              莉亚红一号卫星
+            </a>
+          </div>
+          <div>秋月白</div>
+          <div>FY_杨</div>
+          <div>暗夜</div>
+          <div>
+            <a href="https://ria-data.vercel.app/" target="_blank" rel="noopener noreferrer" className="text-blue-600 hover:underline">
+              莉亚数据开放平台
+            </a>
           </div>
         </div>
       </div>
-    </AppCard>
+    </AppPanel>
   );
 }
 
@@ -284,7 +283,7 @@ export function LayerControl({
   const hasExtra = !!children;
 
   return (
-    <AppCard className="bg-white/90 p-3 flex flex-col gap-2">
+    <AppCard className="bg-white p-3 flex flex-col gap-2">
       <div className="flex flex-wrap items-center gap-1">
         {/* 铁路图层 */}
         <ToolIconButton

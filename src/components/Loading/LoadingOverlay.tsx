@@ -5,78 +5,92 @@
 
 import { Check, X, Loader2 } from 'lucide-react';
 import { useLoadingStore } from '@/store/loadingStore';
+import AppCard from '@/components/ui/AppCard';
 
 export function LoadingOverlay() {
   const { isLoading, stages, initialized } = useLoadingStore();
 
-  // 首次加载未完成 或 正在加载时显示
   if (!isLoading && initialized) {
     return null;
   }
 
-  // 计算进度
   const completedCount = stages.filter(
     (s) => s.status === 'success' || s.status === 'error'
   ).length;
   const progress = stages.length > 0 ? (completedCount / stages.length) * 100 : 0;
+  const activeStage = stages.find((stage) => stage.status === 'loading');
+  const progressLabel = `${completedCount}/${stages.length || 0} 个阶段已完成`;
 
   return (
-    <div className="fixed inset-0 bg-gray-900/80 backdrop-blur-sm z-[9999] flex items-center justify-center">
-      <div className="bg-white rounded-xl shadow-2xl p-6 w-80 max-w-[90vw]">
-        {/* 标题 */}
-        <div className="text-center mb-4">
-          <h2 className="text-lg font-bold text-gray-800">RIA 铁路在线地图</h2>
-          <p className="text-sm text-gray-500 mt-1">正在加载数据...</p>
+    <div
+      className="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-950/35 p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="loading-overlay-title"
+      aria-describedby="loading-overlay-description"
+    >
+      <AppCard className="w-[22rem] max-w-[92vw] p-6">
+        <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">
+          正在加载数据，{progressLabel}。{activeStage ? `当前阶段：${activeStage.label}` : ''}
         </div>
 
-        {/* 进度条 */}
-        <div className="h-2 bg-gray-200 rounded-full overflow-hidden mb-4">
+        <div className="mb-4 text-center">
+          <h2 id="loading-overlay-title" className="text-lg font-semibold text-slate-900">
+            RIA 铁路在线地图
+          </h2>
+          <p id="loading-overlay-description" className="mt-1 text-sm text-slate-500">
+            正在加载数据，请稍候…
+          </p>
+        </div>
+
+        <div
+          className="mb-4 overflow-hidden rounded-full bg-slate-200"
+          role="progressbar"
+          aria-labelledby="loading-overlay-title"
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={Math.round(progress)}
+          aria-valuetext={progressLabel}
+        >
           <div
-            className="h-full bg-blue-500 transition-all duration-300 ease-out"
+            className="h-2 rounded-full bg-blue-500 transition-all duration-300 ease-out"
             style={{ width: `${progress}%` }}
           />
         </div>
 
-        {/* 加载阶段列表 */}
-        <div className="space-y-2">
+        <div className="space-y-2" aria-live="polite" aria-atomic="false">
           {stages.map((stage) => (
-            <div
-              key={stage.name}
-              className="flex items-center gap-2 text-sm"
-            >
-              {/* 状态图标 */}
-              <div className="w-5 h-5 flex-shrink-0 flex items-center justify-center">
+            <div key={stage.name} className="flex items-center gap-2 text-sm">
+              <div className="flex h-5 w-5 shrink-0 items-center justify-center">
                 {stage.status === 'pending' && (
-                  <div className="w-4 h-4 rounded-full border-2 border-gray-300" />
+                  <div className="h-4 w-4 rounded-full border-2 border-slate-300" />
                 )}
                 {stage.status === 'loading' && (
-                  <Loader2 className="w-4 h-4 text-blue-500 animate-spin" />
+                  <Loader2 className="h-4 w-4 animate-spin text-blue-500" />
                 )}
                 {stage.status === 'success' && (
-                  <Check className="w-5 h-5 text-green-500" />
+                  <Check className="h-5 w-5 text-green-500" />
                 )}
                 {stage.status === 'error' && (
-                  <X className="w-5 h-5 text-red-500" />
+                  <X className="h-5 w-5 text-red-500" />
                 )}
               </div>
 
-              {/* 阶段名称 */}
               <span
                 className={`flex-1 ${
                   stage.status === 'loading'
-                    ? 'text-blue-600 font-medium'
+                    ? 'font-medium text-blue-600'
                     : stage.status === 'success'
                     ? 'text-green-600'
                     : stage.status === 'error'
                     ? 'text-red-600'
-                    : 'text-gray-400'
+                    : 'text-slate-400'
                 }`}
               >
                 {stage.label}
               </span>
 
-              {/* 状态文字 */}
-              <span className="text-xs text-gray-400">
+              <span className="text-xs text-slate-400">
                 {stage.status === 'loading' && '加载中'}
                 {stage.status === 'success' && '完成'}
                 {stage.status === 'error' && (stage.message || '失败')}
@@ -85,11 +99,10 @@ export function LoadingOverlay() {
           ))}
         </div>
 
-        {/* 提示文字 */}
-        <p className="text-xs text-gray-400 text-center mt-4">
-          数据来自 GitHub，如加载缓慢请稍候
+        <p className="mt-4 text-center text-xs text-slate-400">
+          数据来自 GitHub，如加载较慢请耐心等待。
         </p>
-      </div>
+      </AppCard>
     </div>
   );
 }

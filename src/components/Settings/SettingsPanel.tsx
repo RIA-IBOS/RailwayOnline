@@ -4,17 +4,22 @@
  */
 
 import { useState, useEffect } from 'react';
-import { X, RefreshCw, Trash2, Database, Smartphone, CheckCircle, AlertCircle, Loader2, Download } from 'lucide-react';
+import { RefreshCw, Trash2, Database, Smartphone, CheckCircle, AlertCircle, Loader2, Download } from 'lucide-react';
 
-// PWA 安装事件类型
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
 }
+
 import { useDataStore } from '@/store/dataStore';
 import { useLoadingStore } from '@/store/loadingStore';
 import AppButton from '@/components/ui/AppButton';
-import AppCard from '@/components/ui/AppCard';
+import AppPanel, {
+  appPanelBadgeClassName,
+  appPanelPrimaryButtonClassName,
+  appPanelSecondaryButtonClassName,
+  appPanelSectionClassName,
+} from '@/components/ui/AppPanel';
 
 interface SettingsPanelProps {
   onClose: () => void;
@@ -36,13 +41,10 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
   const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
   const [isInstalling, setIsInstalling] = useState(false);
 
-  // 检查 PWA 状态
   useEffect(() => {
-    // 检查是否已安装（standalone 模式）
     const isInstalled = window.matchMedia('(display-mode: standalone)').matches ||
       (window.navigator as any).standalone === true;
 
-    // 检查 Service Worker 状态
     const checkSW = async () => {
       if ('serviceWorker' in navigator) {
         const registration = await navigator.serviceWorker.getRegistration();
@@ -59,7 +61,6 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
       isInstalled,
     }));
 
-    // 监听 beforeinstallprompt 事件
     const handleBeforeInstallPrompt = (e: Event) => {
       e.preventDefault();
       setDeferredPrompt(e as BeforeInstallPromptEvent);
@@ -69,34 +70,31 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
       }));
     };
 
-    window.addEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
-
-    // 监听安装完成
-    window.addEventListener('appinstalled', () => {
+    const handleAppInstalled = () => {
       setPwaStatus(prev => ({
         ...prev,
         isInstalled: true,
         canInstall: false,
       }));
       setDeferredPrompt(null);
-    });
+    };
 
-    // 更新缓存信息
+    window.addEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
+    window.addEventListener('appinstalled', handleAppInstalled);
     updateCacheInfo();
 
     return () => {
       window.removeEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
+      window.removeEventListener('appinstalled', handleAppInstalled);
     };
   }, [updateCacheInfo]);
 
-  // 格式化文件大小
   const formatSize = (bytes: number): string => {
     if (bytes < 1024) return `${bytes} B`;
     if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
     return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
   };
 
-  // 格式化时间
   const formatDate = (timestamp: number | null): string => {
     if (!timestamp) return '从未';
     const date = new Date(timestamp);
@@ -109,7 +107,6 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
     });
   };
 
-  // 计算下次更新时间
   const getNextUpdateText = (): string => {
     if (!cacheInfo.nextUpdate) return '需要更新';
     const now = Date.now();
@@ -121,7 +118,6 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
     return `${hours} 小时后`;
   };
 
-  // 刷新数据
   const handleRefresh = async () => {
     setIsRefreshing(true);
 
@@ -149,7 +145,6 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
     }, 500);
   };
 
-  // 清除缓存
   const handleClearCache = () => {
     if (confirm('确定要清除所有缓存数据吗？下次打开时需要重新加载。')) {
       clearCache();
@@ -157,7 +152,6 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
     }
   };
 
-  // 安装 PWA
   const handleInstallPWA = async () => {
     if (!deferredPrompt) return;
 
@@ -179,148 +173,101 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
   };
 
   return (
-    <AppCard className="w-80 max-h-[80vh] overflow-hidden flex flex-col">
-      {/* 头部 */}
-      <div className="flex items-center justify-between px-4 py-3 border-b bg-gray-50">
-        <h2 className="font-bold text-gray-800">设置</h2>
-        <AppButton
-          onClick={onClose}
-          className="p-1 hover:bg-gray-200 rounded"
-        >
-          <X className="w-5 h-5 text-gray-500" />
-        </AppButton>
+    <AppPanel
+      title="设置"
+      subtitle="缓存、PWA 与数据状态"
+      size="regular"
+      onClose={onClose}
+      bodyClassName="flex-1 min-h-0 overflow-y-auto p-4 space-y-4"
+    >
+      <section className={`${appPanelSectionClassName} p-4 space-y-3`}>
+        <div className="flex items-center gap-2 text-sm font-medium text-slate-700">
+          <Database className="h-4 w-4" />
+          <span>数据缓存</span>
+          <span className={`${appPanelBadgeClassName} ml-auto`}>
+            {cacheInfo.isStale ? '待更新' : '已缓存'}
+          </span>
+        </div>
+
+        <div className="space-y-2 text-sm">
+          <StatRow label="状态">
+            <span className={`inline-flex items-center gap-1 ${cacheInfo.isStale ? 'text-orange-600' : 'text-green-600'}`}>
+              {cacheInfo.isStale ? <AlertCircle className="h-3.5 w-3.5" /> : <CheckCircle className="h-3.5 w-3.5" />}
+              {cacheInfo.isStale ? '需要更新' : '已缓存'}
+            </span>
+          </StatRow>
+          <StatRow label="更新时间">{formatDate(cacheInfo.lastUpdated)}</StatRow>
+          <StatRow label="缓存大小">{formatSize(cacheInfo.size)}</StatRow>
+          <StatRow label="下次更新">{getNextUpdateText()}</StatRow>
+        </div>
+
+        <div className="flex gap-2">
+          <AppButton
+            onClick={handleRefresh}
+            disabled={isRefreshing}
+            className={`flex-1 px-3 py-2 text-sm ${appPanelPrimaryButtonClassName}`}
+          >
+            {isRefreshing ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
+            <span>刷新数据</span>
+          </AppButton>
+
+          <AppButton
+            onClick={handleClearCache}
+            disabled={isRefreshing}
+            className={`px-3 py-2 text-sm ${appPanelSecondaryButtonClassName}`}
+          >
+            <Trash2 className="h-4 w-4" />
+            <span>清除</span>
+          </AppButton>
+        </div>
+      </section>
+
+      <section className={`${appPanelSectionClassName} p-4 space-y-3`}>
+        <div className="flex items-center gap-2 text-sm font-medium text-slate-700">
+          <Smartphone className="h-4 w-4" />
+          <span>PWA 状态</span>
+        </div>
+
+        <div className="space-y-2 text-sm">
+          <StatRow label="安装状态">
+            <span className={`inline-flex items-center gap-1 ${pwaStatus.isInstalled ? 'text-green-600' : 'text-slate-500'}`}>
+              {pwaStatus.isInstalled ? <CheckCircle className="h-3.5 w-3.5" /> : null}
+              {pwaStatus.isInstalled ? '已安装' : '未安装'}
+            </span>
+          </StatRow>
+          <StatRow label="Service Worker">
+            <span className={`inline-flex items-center gap-1 ${pwaStatus.swActive ? 'text-green-600' : 'text-slate-500'}`}>
+              {pwaStatus.swActive ? <CheckCircle className="h-3.5 w-3.5" /> : null}
+              {pwaStatus.swActive ? '活跃' : '未激活'}
+            </span>
+          </StatRow>
+        </div>
+
+        {pwaStatus.canInstall && !pwaStatus.isInstalled && (
+          <AppButton
+            onClick={handleInstallPWA}
+            disabled={isInstalling}
+            className={`w-full px-3 py-2 text-sm ${appPanelPrimaryButtonClassName}`}
+          >
+            {isInstalling ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
+            <span>安装到桌面</span>
+          </AppButton>
+        )}
+      </section>
+
+      <div className="px-1 text-center text-xs text-slate-500">
+        数据默认每 7 天自动刷新，也可以在这里手动更新。
       </div>
+    </AppPanel>
+  );
+}
 
-      {/* 内容 */}
-      <div className="flex-1 overflow-y-auto p-4 space-y-4">
-        {/* 数据缓存 */}
-        <div className="space-y-3">
-          <div className="flex items-center gap-2 text-sm font-medium text-gray-700">
-            <Database className="w-4 h-4" />
-            <span>数据缓存</span>
-          </div>
-
-          <div className="bg-gray-50 rounded-lg p-3 space-y-2 text-sm">
-            <div className="flex justify-between">
-              <span className="text-gray-500">状态</span>
-              <span className={`flex items-center gap-1 ${cacheInfo.isStale ? 'text-orange-600' : 'text-green-600'}`}>
-                {cacheInfo.isStale ? (
-                  <>
-                    <AlertCircle className="w-3.5 h-3.5" />
-                    需要更新
-                  </>
-                ) : (
-                  <>
-                    <CheckCircle className="w-3.5 h-3.5" />
-                    已缓存
-                  </>
-                )}
-              </span>
-            </div>
-
-            <div className="flex justify-between">
-              <span className="text-gray-500">更新时间</span>
-              <span className="text-gray-700">{formatDate(cacheInfo.lastUpdated)}</span>
-            </div>
-
-            <div className="flex justify-between">
-              <span className="text-gray-500">缓存大小</span>
-              <span className="text-gray-700">{formatSize(cacheInfo.size)}</span>
-            </div>
-
-            <div className="flex justify-between">
-              <span className="text-gray-500">下次更新</span>
-              <span className="text-gray-700">{getNextUpdateText()}</span>
-            </div>
-          </div>
-
-          {/* 操作按钮 */}
-          <div className="flex gap-2">
-            <AppButton
-              onClick={handleRefresh}
-              disabled={isRefreshing}
-              className="flex-1 flex items-center justify-center gap-1.5 px-3 py-2 bg-blue-500 hover:bg-blue-600 disabled:bg-blue-300 text-white text-sm rounded-lg transition-colors"
-            >
-              {isRefreshing ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
-              ) : (
-                <RefreshCw className="w-4 h-4" />
-              )}
-              <span>刷新数据</span>
-            </AppButton>
-
-            <AppButton
-              onClick={handleClearCache}
-              disabled={isRefreshing}
-              className="flex items-center justify-center gap-1.5 px-3 py-2 bg-gray-200 hover:bg-gray-300 disabled:bg-gray-100 text-gray-700 text-sm rounded-lg transition-colors"
-            >
-              <Trash2 className="w-4 h-4" />
-              <span>清除</span>
-            </AppButton>
-          </div>
-        </div>
-
-        {/* PWA 状态 */}
-        <div className="space-y-3">
-          <div className="flex items-center gap-2 text-sm font-medium text-gray-700">
-            <Smartphone className="w-4 h-4" />
-            <span>PWA 状态</span>
-          </div>
-
-          <div className="bg-gray-50 rounded-lg p-3 space-y-2 text-sm">
-            <div className="flex justify-between">
-              <span className="text-gray-500">安装状态</span>
-              <span className={`flex items-center gap-1 ${pwaStatus.isInstalled ? 'text-green-600' : 'text-gray-600'}`}>
-                {pwaStatus.isInstalled ? (
-                  <>
-                    <CheckCircle className="w-3.5 h-3.5" />
-                    已安装
-                  </>
-                ) : (
-                  '未安装'
-                )}
-              </span>
-            </div>
-
-            <div className="flex justify-between">
-              <span className="text-gray-500">Service Worker</span>
-              <span className={`flex items-center gap-1 ${pwaStatus.swActive ? 'text-green-600' : 'text-gray-600'}`}>
-                {pwaStatus.swActive ? (
-                  <>
-                    <CheckCircle className="w-3.5 h-3.5" />
-                    活跃
-                  </>
-                ) : (
-                  '未激活'
-                )}
-              </span>
-            </div>
-          </div>
-
-          {/* 安装按钮 - 仅在可安装且未安装时显示 */}
-          {pwaStatus.canInstall && !pwaStatus.isInstalled && (
-            <AppButton
-              onClick={handleInstallPWA}
-              disabled={isInstalling}
-              className="w-full flex items-center justify-center gap-1.5 px-3 py-2 bg-blue-500 hover:bg-blue-600 disabled:bg-blue-300 text-white text-sm rounded-lg transition-colors"
-            >
-              {isInstalling ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
-              ) : (
-                <Download className="w-4 h-4" />
-              )}
-              <span>安装到桌面</span>
-            </AppButton>
-          )}
-        </div>
-
-        {/* 关于 */}
-        <div className="text-xs text-gray-400 text-center pt-2">
-          <p>数据每 7 天自动更新一次</p>
-          <p>也可以手动刷新获取最新数据</p>
-        </div>
-      </div>
-    </AppCard>
+function StatRow({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div className="flex items-center justify-between gap-3">
+      <span className="text-slate-500">{label}</span>
+      <span className="text-right text-slate-700">{children}</span>
+    </div>
   );
 }
 

@@ -251,7 +251,7 @@ visible: (r, ctx, store) => {
   const dir = raw === '' || raw === null || raw === undefined ? NaN : Number(raw);
 
   // zoom < 6：只显示展示线 dir=3
-  if (ctx.zoomLevel < 8) return dir === 3;
+  if (ctx.zoomLevel < 6) return dir === 3;
 
   // zoom >= 6：进入互斥选择
   const choice = getRleExclusiveChoice(store).choice;
@@ -570,8 +570,8 @@ visible: (r, ctx, store) => {
 
   // (5) 车站点 STA：
   // - zoomLevel<4：不显示
-  // - zoomLevel 4..6：显示固定图标
-  // - zoomLevel>6：不显示（由 findFirstRule + zoom 裁剪自然实现）
+  // - zoomLevel 4..5：正常显示
+  // - zoomLevel>=6：仅在与可显示 PLF 重合时兜底显示
   // ------------------------------------------------------------------
 
 {
@@ -580,7 +580,7 @@ visible: (r, ctx, store) => {
   zoom: [4, 99],
   visible: (r, ctx, store) => {
     // zoom 4-5：保持原逻辑（正常显示）
-    if (ctx.zoomLevel >= 4 && ctx.zoomLevel <= 7) return true;
+    if (ctx.zoomLevel >= 4 && ctx.zoomLevel <= 5) return true;
 
     // zoom>=6：仅当“该 STA 与 Connect!==false 的 PLF 坐标重合”时显示
     if (ctx.zoomLevel >= 6) {
@@ -650,7 +650,7 @@ visible: (r, ctx, store) => {
 {
   name: '站台点 PLF：zoom>=6 点颜色读取所属第一个线路 color',
   match: { Class: 'PLF', Type: 'Points' },
-  zoom: [8, 99],
+  zoom: [6, 99],
   visible: (r, _ctx, store) => {
   // 1) Connect=false 永不显示
   const connect = (r.featureInfo as any)?.Connect;
@@ -684,7 +684,7 @@ visible: (r, ctx, store) => {
 label: {
   enabled: true,
       styleKey: 'bubble-dark-14',
-  minLevel: 8,
+  minLevel: 6,
   placement: 'near',
   textFrom: (r) => String((r.featureInfo as any)?.Name ?? '').trim(),
   offsetY: 10,

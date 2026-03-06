@@ -4,9 +4,14 @@
  */
 
 import type { ParsedLine } from '@/types';
+import { Train } from 'lucide-react';
 import { getLineLength } from '@/lib/railwayParser';
 import AppButton from '@/components/ui/AppButton';
-import AppCard from '@/components/ui/AppCard';
+import AppPanel, {
+  appPanelBadgeClassName,
+  appPanelListRowClassName,
+  appPanelSectionClassName,
+} from '@/components/ui/AppPanel';
 
 interface LineDetailCardProps {
   line: ParsedLine;
@@ -16,73 +21,52 @@ interface LineDetailCardProps {
 
 export function LineDetailCard({ line, onClose, onStationClick }: LineDetailCardProps) {
   const totalLength = Math.round(getLineLength(line));
+  const title = line.bureau === 'RMP' ? `线路 ${line.line}` : `${line.bureau}局${line.line}号线`;
 
   return (
-    <AppCard className="w-full sm:w-72 max-h-[50vh] flex flex-col">
-      {/* 头部 */}
-      <div
-        className="px-4 py-3 rounded-t-lg flex items-center justify-between"
-        style={{ backgroundColor: line.color }}
-      >
-        <div className="text-white">
-          <h3 className="font-bold text-lg">{line.bureau}局{line.line}号线</h3>
-          <p className="text-xs opacity-90">
-            {line.stations.length} 站 · {totalLength} 米
-          </p>
-        </div>
-        <AppButton
-          onClick={onClose}
-          className="text-white/80 hover:text-white p-1"
-        >
-          <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-          </svg>
-        </AppButton>
-      </div>
-
-      {/* 站点列表 */}
-      <div className="flex-1 overflow-y-auto p-2">
+    <AppPanel
+      title={title}
+      subtitle={`${line.stations.length} 站 · ${totalLength} 米`}
+      icon={<Train className="h-4 w-4" style={{ color: line.color }} />}
+      size="detail"
+      onClose={onClose}
+      headerAccessory={<span className={appPanelBadgeClassName}>线路详情</span>}
+      bodyClassName="flex-1 min-h-0 overflow-y-auto p-4"
+    >
+      <div className={`${appPanelSectionClassName} p-2`}>
         <div className="relative">
-          {/* 线路竖线 */}
           <div
-            className="absolute left-4 top-4 bottom-4 w-1 rounded"
+            className="absolute bottom-4 left-4 top-4 w-1 rounded-full"
             style={{ backgroundColor: line.color }}
           />
 
-          {/* 站点 */}
           {line.stations.map((station, index) => {
             const isTerminal = index === 0 || index === line.stations.length - 1;
             return (
               <AppButton
                 key={`${station.name}-${index}`}
-                className="w-full flex items-center gap-3 py-2 px-2 hover:bg-gray-50 rounded text-left relative"
+                className={`${appPanelListRowClassName} relative flex items-center gap-3 py-2`}
                 onClick={() => onStationClick?.(station.name, station.coord)}
+                aria-label={`查看站点 ${station.name}`}
               >
-                {/* 站点圆点 */}
                 <div
-                  className={`relative z-10 rounded-full border-2 ${
-                    isTerminal ? 'w-4 h-4' : 'w-3 h-3'
-                  }`}
+                  className={`relative z-10 rounded-full border-2 ${isTerminal ? 'h-4 w-4' : 'h-3 w-3'}`}
                   style={{
                     backgroundColor: isTerminal ? line.color : '#fff',
                     borderColor: line.color,
                   }}
                 />
 
-                {/* 站点信息 */}
-                <div className="flex-1 min-w-0">
-                  <div className="text-sm font-medium text-gray-800 truncate">
-                    {station.name}
-                  </div>
+                <div className="min-w-0 flex-1">
+                  <div className="truncate text-sm font-medium text-slate-800">{station.name}</div>
                   {station.isTransfer && (
-                    <div className="text-xs text-gray-500 truncate">
-                      换乘: {station.lines.filter(l => l !== line.lineId).join(', ')}
+                    <div className="truncate text-xs text-slate-500">
+                      换乘：{station.lines.filter(l => l !== line.lineId).join(', ')}
                     </div>
                   )}
                 </div>
 
-                {/* 坐标 */}
-                <div className="text-xs text-gray-400 whitespace-nowrap">
+                <div className="whitespace-nowrap text-xs text-slate-500">
                   {Math.round(station.coord.x)}, {Math.round(station.coord.z)}
                 </div>
               </AppButton>
@@ -90,7 +74,7 @@ export function LineDetailCard({ line, onClose, onStationClick }: LineDetailCard
           })}
         </div>
       </div>
-    </AppCard>
+    </AppPanel>
   );
 }
 

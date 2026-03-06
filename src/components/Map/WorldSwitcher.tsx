@@ -30,6 +30,7 @@ export function WorldSwitcher({
         <AppButton
           key={world.id}
           onClick={() => onWorldChange(world.id)}
+          aria-pressed={world.id === currentWorld}
           className={`px-3 py-1 text-xs font-medium rounded-full transition-all ${
             world.id === currentWorld
               ? 'bg-blue-500 text-white shadow-sm'
