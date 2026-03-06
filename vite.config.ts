@@ -54,6 +54,26 @@ export default defineConfig({
       },
     }),
   ],
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (id.includes('node_modules')) {
+            if (id.includes('react-leaflet') || id.includes('/leaflet/')) return 'vendor-leaflet';
+            if (id.includes('/react/') || id.includes('/react-dom/')) return 'vendor-react';
+            if (id.includes('/jszip/')) return 'vendor-jszip';
+            return 'vendor';
+          }
+
+          if (id.includes('/src/components/Rules/')) return 'rules-engine';
+          if (id.includes('/src/components/Mapping/') || id.includes('/src/lib/pathfinding.ts')) return 'mapping-tools';
+          if (id.includes('/src/components/Map/PlayerLayer.tsx') || id.includes('/src/lib/playerApi.ts')) return 'player-tools';
+
+          return undefined;
+        },
+      },
+    },
+  },
   resolve: {
     alias: {
       '@': new URL('./src', import.meta.url).pathname,

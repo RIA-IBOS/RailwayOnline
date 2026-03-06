@@ -8,7 +8,7 @@ import AppButton from '@/components/ui/AppButton';
  *
  * 页面结构：
  * 1) 填写者
- * 2) 基础信息（bureau / line / section / stationNo / stationName）
+ * 2) 基础信息（bureau / line / section / stationNo / Name）
  * 3) 车站总建筑（STB polygon，可跳过；离开后不可回退）
  * 4) 车站轮廓（PFB polygon，可从 STB 导入坐标）
  * 5) 下行站台（PLF point + 状态/线路组，可添加多线路）
@@ -23,7 +23,7 @@ type BaseForm = {
   lineNo: string;
   sectionCode: string;
   stationNo: string;
-  stationName: string;
+  Name: string;
 };
 
 type LineEntry = {
@@ -202,7 +202,7 @@ export default function StationWorkflow(props: WorkflowComponentProps) {
     lineNo: '',
     sectionCode: '',
     stationNo: '',
-    stationName: '',
+    Name: '',
   });
 
   // World
@@ -210,7 +210,6 @@ export default function StationWorkflow(props: WorkflowComponentProps) {
 
   // STB page
   const [stbAbbrA, setStbAbbrA] = useState('');
-  const [stbAbbrB, setStbAbbrB] = useState('');
   const [stbFinalized, setStbFinalized] = useState(false);
   const [stbSkipped, setStbSkipped] = useState(false);
   const [stbId, setStbId] = useState('');
@@ -257,16 +256,21 @@ export default function StationWorkflow(props: WorkflowComponentProps) {
   // STA
   const [stbIdManual, setStbIdManual] = useState('');
 
-  // 线路 ID：用于 PFB LineID、PLF lines[0].ID
+  // 线路 ID：用于 PFB ID、PLF lines[0].ID
   const lineIdRef = useMemo(() => {
     const bureau = String(base.bureau ?? '').trim();
     const lineNo = String(base.lineNo ?? '').trim();
     const section = String(base.sectionCode ?? '').trim();
-    if (!bureau || !lineNo) return '';
-    // 与铁路工作流保持一致的“线路ID引用”生成方式（此处 times 固定 01）
-    if (section) return `${worldPrefix}R${bureau}${lineNo}_${section}_01`;
-    return `${worldPrefix}R${bureau}${lineNo}`;
+    // 区段代码在本工作流中为必填；在其为空时不生成引用ID，避免自动回填写入“缺区段”的临时值。
+    // 典型现象：用户先填 stationNo 再填 sectionCode 时，早期 effect 会把默认线路ID锁定为无区段版本，
+    // 从而首次进入上下行站台页面出现类似 "ZRT131_D" 的格式。
+    if (!bureau || !lineNo || !section) return '';
+    // 与铁路工作流保持一致的“线路ID引用”生成方式（不包含测绘次数）
+    return `${worldPrefix}R${bureau}${lineNo}_${section}`;
   }, [base.bureau, base.lineNo, base.sectionCode, worldPrefix]);
+
+  const lineIdDownRef = useMemo(() => (lineIdRef ? `${lineIdRef}_D` : ''), [lineIdRef]);
+  const lineIdUpRef = useMemo(() => (lineIdRef ? `${lineIdRef}_U` : ''), [lineIdRef]);
 
   const stationId = useMemo(() => {
     const bureau = String(base.bureau ?? '').trim();
@@ -278,11 +282,11 @@ export default function StationWorkflow(props: WorkflowComponentProps) {
 
   // 为默认 lines[0].ID 自动回填
   useEffect(() => {
-    if (!lineIdRef) return;
+    if (!lineIdDownRef && !lineIdUpRef) return;
     setPlfLinesDown((prev) => {
       if (!prev?.length) return prev;
       const next = [...prev];
-      if (!String(next[0]?.ID ?? '').trim()) next[0] = { ...next[0], ID: lineIdRef };
+      if (!String(next[0]?.ID ?? '').trim() && lineIdDownRef) next[0] = { ...next[0], ID: lineIdDownRef };
       // stationCode 默认 = stationNo
       const sc = String(base.stationNo ?? '').trim();
       if (sc && (next[0].stationCode === undefined || next[0].stationCode === '')) next[0] = { ...next[0], stationCode: sc };
@@ -291,12 +295,12 @@ export default function StationWorkflow(props: WorkflowComponentProps) {
     setPlfLinesUp((prev) => {
       if (!prev?.length) return prev;
       const next = [...prev];
-      if (!String(next[0]?.ID ?? '').trim()) next[0] = { ...next[0], ID: lineIdRef };
+      if (!String(next[0]?.ID ?? '').trim() && lineIdUpRef) next[0] = { ...next[0], ID: lineIdUpRef };
       const sc = String(base.stationNo ?? '').trim();
       if (sc && (next[0].stationCode === undefined || next[0].stationCode === '')) next[0] = { ...next[0], stationCode: sc };
       return next;
     });
-  }, [lineIdRef, base.stationNo]);
+  }, [lineIdDownRef, lineIdUpRef, base.stationNo]);
 
   // step -> draw mode
   useEffect(() => {
@@ -355,8 +359,8 @@ export default function StationWorkflow(props: WorkflowComponentProps) {
     const lineNo = String(base.lineNo ?? '').trim();
     const section = String(base.sectionCode ?? '').trim();
     const stationNo = String(base.stationNo ?? '').trim();
-    const stationName = String(base.stationName ?? '').trim();
-    if (!bureau || !lineNo || !section || !stationNo || !stationName) return;
+    const Name = String(base.Name ?? '').trim();
+    if (!bureau || !lineNo || !section || !stationNo || !Name) return;
 
     // 已经离开过 STB 页面，则不允许回退到 STB：直接去 PFB
     setStep(stbFinalized ? 'pfb' : 'stb');
@@ -383,9 +387,7 @@ export default function StationWorkflow(props: WorkflowComponentProps) {
     const pts = b.getTempPoints() ?? [];
     if (pts.length < 3) return;
 
-    const abbrA = String(stbAbbrA ?? '').trim();
-    const abbrB = String(stbAbbrB ?? '').trim();
-    const abbr = (abbrA + abbrB).trim();
+    const abbr = String(stbAbbrA ?? '').trim();
     if (!abbr) {
       alert('请填写“车站名字符简称”。');
       return;
@@ -393,24 +395,17 @@ export default function StationWorkflow(props: WorkflowComponentProps) {
 
     const bureau = String(base.bureau ?? '').trim();
     const buildingId = `${worldPrefix}R${bureau}STB_${abbr}`;
-    const buildingName = String(base.stationName ?? '').trim();
-
-    if (!stationId) {
-      alert('基础信息不完整：无法生成 stationID。');
-      return;
-    }
+    const buildingName = String(base.Name ?? '').trim();
 
     const res = b.commitFeature({
       subType: '车站建筑',
       mode: 'polygon',
       coords: pts,
       values: {
-        staBuildingID: buildingId,
-        staBuildingName: buildingName,
+        ID: buildingId,
+        Name: buildingName,
       },
-      groupInfo: {
-        Stations: [{ ID: stationId }],
-      },
+      groupInfo: {},
       editorId: String(creatorId ?? '').trim(),
     });
 
@@ -433,25 +428,25 @@ export default function StationWorkflow(props: WorkflowComponentProps) {
     const pts = b.getTempPoints() ?? [];
     if (pts.length < 3) return;
 
-    if (!nonEmpty(base.bureau) || !nonEmpty(base.lineNo) || !nonEmpty(base.stationNo) || !nonEmpty(base.stationName)) {
+    if (!nonEmpty(base.bureau) || !nonEmpty(base.lineNo) || !nonEmpty(base.stationNo) || !nonEmpty(base.Name)) {
       alert('基础信息不完整。');
       return;
     }
     if (!lineIdRef) {
-      alert('无法生成 LineID（请检查路局代码/线路编号/区段代码）。');
+      alert('无法生成 ID（请检查路局代码/线路编号/区段代码）。');
       return;
     }
 
     const id = `${worldPrefix}R${String(base.bureau).trim()}${String(base.lineNo).trim()}PFB_${String(base.stationNo).trim()}`;
-    const name = String(base.stationName ?? '').trim();
+    const name = String(base.Name ?? '').trim();
 
     const res = b.commitFeature({
       subType: '站台轮廓',
       mode: 'polygon',
       coords: pts,
       values: {
-        plfRoundID: id,
-        plfRoundName: name,
+        ID: id,
+        Name: name,
         LineID: lineIdRef,
       },
       groupInfo: {},
@@ -501,16 +496,16 @@ export default function StationWorkflow(props: WorkflowComponentProps) {
       return;
     }
 
-    const id = `${worldPrefix}R${String(base.bureau).trim()}${String(base.lineNo).trim()}PLF*${String(base.stationNo).trim()}*D`;
-    const name = `${String(base.stationName).trim()}-${no}站台`;
+    const id = `${worldPrefix}R${String(base.bureau).trim()}${String(base.lineNo).trim()}PLF_${String(base.stationNo).trim()}_D`;
+    const name = `${String(base.Name).trim()}-${no}站台`;
 
     const res = b.commitFeature({
       subType: '站台',
       mode: 'point',
       coords: pts,
       values: {
-        platformID: id,
-        platformName: name,
+        ID: id,
+        Name: name,
         Situation: !!plfSituationDown,
         Connect: !!plfConnectDown,
       },
@@ -546,16 +541,16 @@ export default function StationWorkflow(props: WorkflowComponentProps) {
       return;
     }
 
-    const id = `${worldPrefix}R${String(base.bureau).trim()}${String(base.lineNo).trim()}PLF*${String(base.stationNo).trim()}*U`;
-    const name = `${String(base.stationName).trim()}-${no}站台`;
+    const id = `${worldPrefix}R${String(base.bureau).trim()}${String(base.lineNo).trim()}PLF_${String(base.stationNo).trim()}_U`;
+    const name = `${String(base.Name).trim()}-${no}站台`;
 
     const res = b.commitFeature({
       subType: '站台',
       mode: 'point',
       coords: pts,
       values: {
-        platformID: id,
-        platformName: name,
+        ID: id,
+        Name: name,
         Situation: !!plfSituationUp,
         Connect: !!plfConnectUp,
       },
@@ -582,7 +577,7 @@ export default function StationWorkflow(props: WorkflowComponentProps) {
     if (pts.length < 1) return;
 
     if (!stationId) {
-      alert('基础信息不完整：无法生成 stationID。');
+      alert('基础信息不完整：无法生成 ID。');
       return;
     }
     if (!plfDownId || !plfUpId) {
@@ -601,8 +596,8 @@ export default function StationWorkflow(props: WorkflowComponentProps) {
       mode: 'point',
       coords: pts,
       values: {
-        stationID: stationId,
-        stationName: String(base.stationName ?? '').trim(),
+        ID: stationId,
+        Name: String(base.Name ?? '').trim(),
         STBuilding: building,
       },
       groupInfo: {
@@ -648,7 +643,7 @@ export default function StationWorkflow(props: WorkflowComponentProps) {
       nonEmpty(base.lineNo) &&
       nonEmpty(base.sectionCode) &&
       nonEmpty(base.stationNo) &&
-      nonEmpty(base.stationName);
+      nonEmpty(base.Name);
 
     return (
       <div className="p-3">
@@ -685,8 +680,8 @@ export default function StationWorkflow(props: WorkflowComponentProps) {
 
           <LabeledInput
             label="车站名"
-            value={base.stationName}
-            onChange={(v) => setBase((p) => ({ ...p, stationName: v }))}
+            value={base.Name}
+            onChange={(v) => setBase((p) => ({ ...p, Name: v }))}
             placeholder="例如：西直门"
           />
 
@@ -723,12 +718,6 @@ export default function StationWorkflow(props: WorkflowComponentProps) {
               value={stbAbbrA}
               onChange={setStbAbbrA}
               placeholder="例如：XZM"
-            />
-            <LabeledInput
-              label="车站名字符简称（2）"
-              value={stbAbbrB}
-              onChange={setStbAbbrB}
-              placeholder="可留空"
             />
           </div>
 
@@ -782,7 +771,7 @@ export default function StationWorkflow(props: WorkflowComponentProps) {
             </AppButton>
           ) : null}
 
-          <div className="text-xs opacity-70">保存后将输出到图层管理：plfRoundID={pfbId || '(自动生成)'}。</div>
+          <div className="text-xs opacity-70">保存后将输出到图层管理：ID={pfbId || '(自动生成)'}。</div>
         </div>
       </div>
     );
@@ -1165,7 +1154,7 @@ export default function StationWorkflow(props: WorkflowComponentProps) {
           )}
 
           <div className="text-xs opacity-70">
-            stationID：{stationId || '(自动生成)'}；platforms：{plfDownId || '(D未生成)'} / {plfUpId || '(U未生成)'}
+            ID：{stationId || '(自动生成)'}；platforms：{plfDownId || '(D未生成)'} / {plfUpId || '(U未生成)'}
           </div>
         </div>
       </div>

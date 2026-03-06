@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useCallback } from 'react';
+import { Suspense, lazy, type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import * as L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { createDynmapCRS, ZTH_FLAT_CONFIG, DynmapProjection } from '@/lib/DynmapProjection';
@@ -11,31 +11,33 @@ import { PlayerLayer } from './PlayerLayer';
 import { RouteHighlightLayer, type RouteHighlightData } from './RouteHighlightLayer';
 import { LineHighlightLayer } from './LineHighlightLayer';
 import { WorldSwitcher } from './WorldSwitcher';
-import { SearchBar } from '../Search/SearchBar';
-import { NavigationPanel } from '../Navigation/NavigationPanel';
-import { LineDetailCard } from '../LineDetail/LineDetailCard';
-import { PointDetailCard } from '../PointDetail/PointDetailCard';
-import { PlayerDetailCard } from '../PlayerDetail/PlayerDetailCard';
+import { SearchBar, type SearchResult } from '../Search/SearchBar';
+import { getMatchingRuleButtonIds } from '../Rules/ButtonRule/buttonRuleFilter';
 import { Toolbar, LayerControl, AboutCard } from '../Toolbar/Toolbar';
-import { LinesPage } from '../Lines/LinesPage';
-import { PlayersList } from '../Players/PlayersList';
 import { LoadingOverlay } from '../Loading/LoadingOverlay';
 import { DraggablePanel } from '../DraggablePanel/DraggablePanel';
-import { SettingsPanel } from '../Settings/SettingsPanel';
 import { useLoadingStore } from '@/store/loadingStore';
 import { useDataStore } from '@/store/dataStore';
 import { fetchPlayers } from '@/lib/playerApi';
 import { loadMapSettings, saveMapSettings, MapStyle } from '@/lib/cookies';
 import type { ParsedStation, ParsedLine, Coordinate, Player } from '@/types';
 import type { ParsedLandmark } from '@/lib/landmarkParser';
-import MeasuringModule from '@/components/Mapping/MeasuringModule';
+import MeasuringModule, { type MeasuringModuleHandle } from '@/components/Mapping/MeasuringModule';
 import MeasurementToolsModule from '@/components/Mapping/Mtools';
 
 import RuleDrivenLayer from '@/components/Rules/RuleDrivenLayer';
+import RuleButtonPanel from '@/components/Rules/ButtonRule/RuleButtonPanel';
+import { useRuleButtonState } from '@/components/Rules/ButtonRule/ruleButtonState';
 
 import { formatGridNumber, snapWorldPointByMode } from '@/components/Mapping/GridSnapModeSwitch';
 import AppButton from '@/components/ui/AppButton';
 import AppCard from '@/components/ui/AppCard';
+
+// ===== 导航“图上选取”：MapContainer 统一派发地图点击事件 =====
+type MapClickWorldPointEventDetail = {
+  worldId: string;
+  point: { x: number; y: number; z: number };
+};
 
 
 // 世界配置
@@ -46,11 +48,25 @@ const WORLDS = [
   { id: 'houtu', name: '后土洲', center: { x: 0, y: 64, z: 0 } }
 ];
 
+const NavigationPanel = lazy(() => import('../Navigation/NavigationPanel').then((mod) => ({ default: mod.NavigationPanel })));
+const AttributeQueryPanel = lazy(() => import('../AttributeQuery/AttributeQueryPanel').then((mod) => ({ default: mod.AttributeQueryPanel })));
+const LineDetailCard = lazy(() => import('../LineDetail/LineDetailCard').then((mod) => ({ default: mod.LineDetailCard })));
+const PointDetailCard = lazy(() => import('../PointDetail/PointDetailCard').then((mod) => ({ default: mod.PointDetailCard })));
+const PlayerDetailCard = lazy(() => import('../PlayerDetail/PlayerDetailCard').then((mod) => ({ default: mod.PlayerDetailCard })));
+const LinesPage = lazy(() => import('../Lines/LinesPage').then((mod) => ({ default: mod.LinesPage })));
+const PlayersList = lazy(() => import('../Players/PlayersList').then((mod) => ({ default: mod.PlayersList })));
+const SettingsPanel = lazy(() => import('../Settings/SettingsPanel').then((mod) => ({ default: mod.SettingsPanel })));
+
+function DeferredPanel({ children }: { children: ReactNode }) {
+  return <Suspense fallback={null}>{children}</Suspense>;
+}
+
 function MapContainer() {
   const mapRef = useRef<HTMLDivElement>(null);
   const leafletMapRef = useRef<L.Map | null>(null);
   const projectionRef = useRef<DynmapProjection | null>(null);
   const tileLayerRef = useRef<L.TileLayer | null>(null);
+  const measuringModuleRef = useRef<MeasuringModuleHandle | null>(null);
   const [mapReady, setMapReady] = useState(false);
 
   // 从 cookie 读取初始设置
@@ -62,6 +78,7 @@ function MapContainer() {
   const [dimBackground, setDimBackground] = useState(savedSettings?.dimBackground ?? false);
   const [mapStyle, setMapStyle] = useState<MapStyle>(savedSettings?.mapStyle ?? 'default');
   const [showNavigation, setShowNavigation] = useState(false);
+  const [showAttributeQuery, setShowAttributeQuery] = useState(false);
   const [showLinesPage, setShowLinesPage] = useState(false);
   const [showPlayersPage, setShowPlayersPage] = useState(false);
   const [showAbout, setShowAbout] = useState(false);
@@ -89,13 +106,61 @@ function MapContainer() {
   const [selectedPlayer, setSelectedPlayer] = useState<Player | null>(null);
   const [measuringCloseSignal, setMeasuringCloseSignal] = useState(0);
   const [measureToolsCloseSignal, setMeasureToolsCloseSignal] = useState(0);
-  const [showRuleLayers, setShowRuleLayers] = useState(true);
+
+  // 测绘激活态：用于禁止导航图选点（由 MeasuringModule / MeasurementToolsModule 派发）
+// 说明：临时挂载启用时，MeasuringModule 可能被迫处于 active，但此时仍允许导航图选点（只要 MeasurementToolsModule 未启用）
+const measuringModuleActiveRef = useRef(false);
+const measurementToolsActiveRef = useRef(false);
+
+const isTempRuleMountEnabled = useCallback(() => {
+  try {
+    const raw = localStorage.getItem('ria_temp_rule_sources_v1');
+    if (!raw) return false;
+    const data = JSON.parse(raw);
+    // 兼容：可能是 { enabled: true } 或 { entries: [{enabled:true}, ...] } 或 { layers: {...} }
+    if (typeof data?.enabled === 'boolean') return data.enabled;
+    if (Array.isArray(data?.entries)) return data.entries.some((e: any) => Boolean(e?.enabled));
+    if (Array.isArray(data?.sources)) return data.sources.some((e: any) => Boolean(e?.enabled));
+    if (data && typeof data === 'object') {
+      // 尝试遍历对象值
+      return Object.values(data).some((v: any) => Boolean(v?.enabled));
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}, []);
+
+useEffect(() => {
+  const handler = (ev: Event) => {
+    const ce = ev as CustomEvent<{ active?: boolean; source?: string }>;
+    const active = Boolean(ce?.detail?.active);
+    const source = String(ce?.detail?.source ?? '');
+    if (source === 'MeasurementToolsModule') {
+      measurementToolsActiveRef.current = active;
+      return;
+    }
+    if (source === 'MeasuringModule') {
+      measuringModuleActiveRef.current = active;
+      return;
+    }
+    // 兜底：未知来源则视作 MeasuringModule
+    measuringModuleActiveRef.current = active;
+  };
+  window.addEventListener('ria:measuringActiveChanged', handler as any);
+  return () => window.removeEventListener('ria:measuringActiveChanged', handler as any);
+}, []);
+
+
+  // 规则图层“分组开关”（按 world 维度持久化）
+  const { activeButtonIds: activeRuleButtonIds, toggle: toggleRuleButton } = useRuleButtonState(currentWorld);
 
   // 面板 z-index 管理（用于置顶）
 const [panelZIndexes, setPanelZIndexes] = useState<Record<string, number>>({
   info: 1000,
   navigation: 1001,
   navigation2: 1001,
+  attributeQuery: 1001,
   help: 1000,
   ruler: 1001,
   mapStyle: 1001,
@@ -238,14 +303,95 @@ if (mapStyle === 'sketch') {
   }, [currentWorld, dataLoaded, getWorldData]);
 
   // 搜索结果选中处理
-  const handleSearchSelect = useCallback((result: { coord: { x: number; y: number; z: number } }) => {
+  // 说明：过去仅用 uid 去重会在“先选 STB/其它要素，再选规则要素”时产生偶发短路。
+  // 这里改为 token + 时间窗的方式：仅在极短时间内重复点击同一目标时跳过缩放。
+  const lastSearchTokenRef = useRef<string | null>(null);
+  const lastSearchAtRef = useRef<number>(0);
+
+  const handleSearchSelect = useCallback((result: SearchResult) => {
     const map = leafletMapRef.current;
     const proj = projectionRef.current;
     if (!map || !proj) return;
 
-    const latLng = proj.locationToLatLng(result.coord.x, result.coord.y, result.coord.z);
-    map.setView(latLng, 5);  // 放大到 zoom 5
-  }, []);
+    // 防止上一轮 setView/fitBounds 的动画仍在进行导致本次 fitBounds 偶发不生效
+    map.stop();
+
+    // 旧数据（站点/地标/线路）保持原行为：中心到点位 & zoom=5
+    if (result.type !== 'rule') {
+      // 切换到非 rule 结果后，允许下一次再次选择同一 rule 时重新聚焦/缩放
+      lastSearchTokenRef.current = result.type ? `${result.type}:` : null;
+      lastSearchAtRef.current = Date.now();
+      if (!result.coord) return;
+      const latLng = proj.locationToLatLng(result.coord.x, result.coord.y, result.coord.z);
+      map.setView(latLng, 5);
+      return;
+    }
+
+    // Rules：
+    // 1) 若对应图层按钮未开启，先自动开启（避免“搜索到但不显示/不可点”）
+    // 2) 聚焦到 bbox 中心，并在需要时缩放到能包裹 bbox 的最小 zoom
+    // 3) 发事件交给 RuleDrivenLayer 打开信息卡
+    const r = result.ruleRecord;
+
+    // ✅ 避免重复点击同一要素时不断触发视图缩放（会导致“二次放大偏离预期”）
+    // - 仅在很短时间内重复点击同一 token 时跳过缩放；否则始终允许重新聚焦
+    const uid = String(r?.uid ?? '').trim();
+    const token = uid ? `rule:${uid}` : 'rule:';
+    const now = Date.now();
+    const isSameQuickRepeat = lastSearchTokenRef.current === token && (now - lastSearchAtRef.current) < 600;
+    lastSearchTokenRef.current = token;
+    lastSearchAtRef.current = now;
+
+    if (r) {
+      const needIds = getMatchingRuleButtonIds(r);
+      if (needIds.length) {
+        for (const id of needIds) {
+          if (!activeRuleButtonIds.includes(id)) toggleRuleButton(id);
+        }
+      }
+    }
+
+    if (!isSameQuickRepeat) {
+      // bbox 缩放：优先用 record.coords3 计算（线/面）
+      // 关键：若有 bbox，则只做 fitBounds（不要先 setView 再 fitBounds），避免动画竞争导致偶发失效
+      let didFit = false;
+      if (r && Array.isArray(r.coords3) && r.coords3.length > 1) {
+        const fallbackY = (result.coord?.y ?? 64) as any;
+        const pts = r.coords3
+          .map((p: any) => {
+            const y = Number.isFinite(p?.y) ? p.y : fallbackY;
+            const ll = proj.locationToLatLng(p.x, y, p.z);
+            return ll;
+          })
+          .filter((ll: any) => ll && Number.isFinite(ll.lat) && Number.isFinite(ll.lng));
+
+        if (pts.length >= 2) {
+          const bounds = L.latLngBounds(pts);
+          if ((bounds as any)?.isValid?.() ? (bounds as any).isValid() : true) {
+            didFit = true;
+            // 终止上一轮动画后，在下一帧执行 fitBounds，提升稳定性
+            requestAnimationFrame(() => {
+              map.stop();
+              map.fitBounds(bounds, { animate: true, padding: [16, 16] });
+            });
+          }
+        }
+      }
+
+      // 点要素/无 bbox：回退为 setView
+      if (!didFit && result.coord) {
+        const latLng = proj.locationToLatLng(result.coord.x, result.coord.y, result.coord.z);
+        requestAnimationFrame(() => {
+          map.stop();
+          map.setView(latLng, 5, { animate: true });
+        });
+      }
+    }
+
+    if (r?.uid) {
+      window.dispatchEvent(new CustomEvent('ria:ruleFeatureSelect', { detail: { uid: r.uid } }));
+    }
+  }, [activeRuleButtonIds, toggleRuleButton]);
 
   // 线路选中处理 - 高亮线路并调整视图
   const handleLineSelect = useCallback((line: ParsedLine) => {
@@ -373,6 +519,14 @@ const handleRouteFound = useCallback((route: RouteHighlightData | Array<{ coord:
 
   // 世界切换处理
   const handleWorldChange = useCallback((worldId: string) => {
+    // 世界切换前默认触发“关闭测绘”。若用户不确认，则禁止切换。
+    // 注意：必须在 setCurrentWorld 之前执行，否则会导致临时挂载/图层归属混乱。
+    const ok = measuringModuleRef.current?.requestCloseAndClear?.('切换世界') ?? true;
+    if (!ok) return;
+
+    // 同步关闭“测量工具”（不需要二次确认）
+    setMeasureToolsCloseSignal(v => v + 1);
+
     setCurrentWorld(worldId);
 
     // 更新瓦片图层
@@ -524,6 +678,29 @@ const flushCoord = () => {
   rafId = null;
 };
 
+    // 导航“图上选取”使用：由 MapContainer 统一派发地图点击事件
+    // 注意：只派发世界坐标；具体吸附/写入由 NavigationPanel 处理
+    map.on('click', (e: L.LeafletMouseEvent) => {
+      try {
+        // 禁用条件：测量工具启用时永远禁止；测绘(快捷/完整)启用时，若临时挂载未启用则禁止
+        if (measurementToolsActiveRef.current) return;
+        if (measuringModuleActiveRef.current && !isTempRuleMountEnabled()) return;
+        const proj = projectionRef.current;
+        if (!proj) return;
+        const p = proj.latLngToLocation(e.latlng, 64);
+        window.dispatchEvent(
+          new CustomEvent<MapClickWorldPointEventDetail>('ria:mapClickWorldPoint', {
+            detail: {
+              worldId: currentWorld,
+              point: { x: p.x, y: p.y, z: p.z },
+            },
+          })
+        );
+      } catch (err) {
+        console.warn('[mapClickWorldPoint] dispatch failed', err);
+      }
+    });
+
 const handleMouseMove = (e: L.LeafletMouseEvent) => {
   const proj = projectionRef.current;
   if (!proj) return;
@@ -568,7 +745,8 @@ map.on('mousemove', handleMouseMove);
           map={leafletMapRef.current}
           projection={projectionRef.current}
           worldId={currentWorld}
-          visible={showRuleLayers}
+          visible={true}
+          activeButtonIds={activeRuleButtonIds}
         />
       )}
 
@@ -624,6 +802,7 @@ map.on('mousemove', handleMouseMove);
           stations={stations}
           landmarks={landmarks}
           lines={lines}
+          worldId={currentWorld}
           onSelect={handleSearchSelect}
           onLineSelect={handleLineSelect}
         />
@@ -631,6 +810,7 @@ map.on('mousemove', handleMouseMove);
         {/* 工具栏 */}
         <Toolbar
           onNavigationClick={() => { setShowNavigation(true); bringToFront('navigation'); }}
+          onAttributeQueryClick={() => { setShowAttributeQuery(true); bringToFront('attributeQuery'); }}
           onLinesClick={() => setShowLinesPage(true)}
           onPlayersClick={() => { setShowPlayersPage(true); bringToFront('players'); }}
           onHelpClick={() => { setShowAbout(true); bringToFront('about'); }}
@@ -646,62 +826,83 @@ map.on('mousemove', handleMouseMove);
 
           {/* 设置面板 */}
           {showSettings && (
-            <SettingsPanel onClose={() => setShowSettings(false)} />
+            <DeferredPanel>
+              <SettingsPanel onClose={() => setShowSettings(false)} />
+            </DeferredPanel>
           )}
 
           {/* 路径规划面板 */}
           {showNavigation && (
-            <NavigationPanel
-              stations={stations}
-              lines={lines}
-              landmarks={landmarks}
-              players={players}
-              worldId={currentWorld}
-              onRouteFound={handleRouteFound}
-              onClose={() => setShowNavigation(false)}
-              onPointClick={(coord) => {
-                const map = leafletMapRef.current;
-                const proj = projectionRef.current;
-                if (!map || !proj) return;
-                const latLng = proj.locationToLatLng(coord.x, coord.y || 64, coord.z);
-                map.setView(latLng, 5);
-              }}
-            />
+            <DeferredPanel>
+              <NavigationPanel
+                stations={stations}
+                lines={lines}
+                landmarks={landmarks}
+                players={players}
+                worldId={currentWorld}
+                onRouteFound={handleRouteFound}
+                onClose={() => setShowNavigation(false)}
+                onPointClick={(coord) => {
+                  const map = leafletMapRef.current;
+                  const proj = projectionRef.current;
+                  if (!map || !proj) return;
+                  const latLng = proj.locationToLatLng(coord.x, coord.y || 64, coord.z);
+                  map.setView(latLng, 5);
+                }}
+              />
+            </DeferredPanel>
+          )}
+
+          {/* 按属性查询（手机端：保持原有的流式布局） */}
+          {showAttributeQuery && (
+            <DeferredPanel>
+              <AttributeQueryPanel
+                worldId={currentWorld}
+                onSelect={(r) => {
+                  handleSearchSelect(r);
+                }}
+                onClose={() => setShowAttributeQuery(false)}
+              />
+            </DeferredPanel>
           )}
 
 
           {/* 线路详情卡片 */}
           {highlightedLine && (
-            <LineDetailCard
-              line={highlightedLine}
-              onClose={() => setHighlightedLine(null)}
-              onStationClick={(_name, coord) => {
-                const map = leafletMapRef.current;
-                const proj = projectionRef.current;
-                if (!map || !proj) return;
-                const latLng = proj.locationToLatLng(coord.x, coord.y || 64, coord.z);
-                map.setView(latLng, 5);
-              }}
-            />
+            <DeferredPanel>
+              <LineDetailCard
+                line={highlightedLine}
+                onClose={() => setHighlightedLine(null)}
+                onStationClick={(_name, coord) => {
+                  const map = leafletMapRef.current;
+                  const proj = projectionRef.current;
+                  if (!map || !proj) return;
+                  const latLng = proj.locationToLatLng(coord.x, coord.y || 64, coord.z);
+                  map.setView(latLng, 5);
+                }}
+              />
+            </DeferredPanel>
           )}
 
           {/* 点位详情卡片 */}
           {selectedPoint && (() => {
             const { nearbyStations, nearbyLandmarks } = getNearbyPoints(selectedPoint.coord);
             return (
-              <PointDetailCard
-                selectedPoint={selectedPoint}
-                nearbyStations={nearbyStations}
-                nearbyLandmarks={nearbyLandmarks}
-                lines={lines}
-                onClose={() => setSelectedPoint(null)}
-                onStationClick={handleStationClick}
-                onLandmarkClick={handleLandmarkClick}
-                onLineClick={(line) => {
-                  setSelectedPoint(null);
-                  handleLineSelect(line);
-                }}
-              />
+              <DeferredPanel>
+                <PointDetailCard
+                  selectedPoint={selectedPoint}
+                  nearbyStations={nearbyStations}
+                  nearbyLandmarks={nearbyLandmarks}
+                  lines={lines}
+                  onClose={() => setSelectedPoint(null)}
+                  onStationClick={handleStationClick}
+                  onLandmarkClick={handleLandmarkClick}
+                  onLineClick={(line) => {
+                    setSelectedPoint(null);
+                    handleLineSelect(line);
+                  }}
+                />
+              </DeferredPanel>
             );
           })()}
 
@@ -710,31 +911,35 @@ map.on('mousemove', handleMouseMove);
             const playerCoord: Coordinate = { x: selectedPlayer.x, y: selectedPlayer.y, z: selectedPlayer.z };
             const { nearbyStations, nearbyLandmarks } = getNearbyPoints(playerCoord);
             return (
-              <PlayerDetailCard
-                player={selectedPlayer}
-                nearbyStations={nearbyStations}
-                nearbyLandmarks={nearbyLandmarks}
-                onClose={() => setSelectedPlayer(null)}
-                onStationClick={handleStationClick}
-                onLandmarkClick={handleLandmarkClick}
-              />
+              <DeferredPanel>
+                <PlayerDetailCard
+                  player={selectedPlayer}
+                  nearbyStations={nearbyStations}
+                  nearbyLandmarks={nearbyLandmarks}
+                  onClose={() => setSelectedPlayer(null)}
+                  onStationClick={handleStationClick}
+                  onLandmarkClick={handleLandmarkClick}
+                />
+              </DeferredPanel>
             );
           })()}
 
           {/* 玩家列表面板 */}
           {showPlayersPage && (
-            <PlayersList
-              worldId={currentWorld}
-              onClose={() => setShowPlayersPage(false)}
-              onPlayerSelect={(player) => {
-                setShowPlayersPage(false);
-                handlePlayerClick(player);
-              }}
-              onNavigateToPlayer={() => {
-                setShowPlayersPage(false);
-                setShowNavigation(true);
-              }}
-            />
+            <DeferredPanel>
+              <PlayersList
+                worldId={currentWorld}
+                onClose={() => setShowPlayersPage(false)}
+                onPlayerSelect={(player) => {
+                  setShowPlayersPage(false);
+                  handlePlayerClick(player);
+                }}
+                onNavigateToPlayer={() => {
+                  setShowPlayersPage(false);
+                  setShowNavigation(true);
+                }}
+              />
+            </DeferredPanel>
           )}
         </div>
 
@@ -774,7 +979,9 @@ map.on('mousemove', handleMouseMove);
           zIndex={panelZIndexes.settings}
           onFocus={() => bringToFront('settings')}
         >
-          <SettingsPanel onClose={() => setShowSettings(false)} />
+          <DeferredPanel>
+            <SettingsPanel onClose={() => setShowSettings(false)} />
+          </DeferredPanel>
         </DraggablePanel>
       )}
 
@@ -786,22 +993,44 @@ map.on('mousemove', handleMouseMove);
           zIndex={panelZIndexes.navigation}
           onFocus={() => bringToFront('navigation')}
         >
-          <NavigationPanel
-            stations={stations}
-            lines={lines}
-            landmarks={landmarks}
-            players={players}
-            worldId={currentWorld}
-            onRouteFound={handleRouteFound}
-            onClose={() => setShowNavigation(false)}
-            onPointClick={(coord) => {
-              const map = leafletMapRef.current;
-              const proj = projectionRef.current;
-              if (!map || !proj) return;
-              const latLng = proj.locationToLatLng(coord.x, coord.y || 64, coord.z);
-              map.setView(latLng, 5);
-            }}
-          />
+          <DeferredPanel>
+            <NavigationPanel
+              stations={stations}
+              lines={lines}
+              landmarks={landmarks}
+              players={players}
+              worldId={currentWorld}
+              onRouteFound={handleRouteFound}
+              onClose={() => setShowNavigation(false)}
+              onPointClick={(coord) => {
+                const map = leafletMapRef.current;
+                const proj = projectionRef.current;
+                if (!map || !proj) return;
+                const latLng = proj.locationToLatLng(coord.x, coord.y || 64, coord.z);
+                map.setView(latLng, 5);
+              }}
+            />
+          </DeferredPanel>
+        </DraggablePanel>
+      )}
+
+      {/* 按属性查询面板 */}
+      {showAttributeQuery && (
+        <DraggablePanel
+          id="attributeQuery"
+          defaultPosition={{ x: 16, y: 180 }}
+          zIndex={panelZIndexes.attributeQuery}
+          onFocus={() => bringToFront('attributeQuery')}
+        >
+          <DeferredPanel>
+            <AttributeQueryPanel
+              worldId={currentWorld}
+              onSelect={(r) => {
+                handleSearchSelect(r);
+              }}
+              onClose={() => setShowAttributeQuery(false)}
+            />
+          </DeferredPanel>
         </DraggablePanel>
       )}
 
@@ -813,17 +1042,19 @@ map.on('mousemove', handleMouseMove);
           zIndex={panelZIndexes.players}
           onFocus={() => bringToFront('players')}
         >
-          <PlayersList
-            worldId={currentWorld}
-            onClose={() => setShowPlayersPage(false)}
-            onPlayerSelect={(player) => {
-              handlePlayerClick(player);
-            }}
-            onNavigateToPlayer={() => {
-              setShowNavigation(true);
-              bringToFront('navigation');
-            }}
-          />
+          <DeferredPanel>
+            <PlayersList
+              worldId={currentWorld}
+              onClose={() => setShowPlayersPage(false)}
+              onPlayerSelect={(player) => {
+                handlePlayerClick(player);
+              }}
+              onNavigateToPlayer={() => {
+                setShowNavigation(true);
+                bringToFront('navigation');
+              }}
+            />
+          </DeferredPanel>
         </DraggablePanel>
       )}
 
@@ -835,17 +1066,19 @@ map.on('mousemove', handleMouseMove);
           zIndex={panelZIndexes.lineDetail}
           onFocus={() => bringToFront('lineDetail')}
         >
-          <LineDetailCard
-            line={highlightedLine}
-            onClose={() => setHighlightedLine(null)}
-            onStationClick={(_name, coord) => {
-              const map = leafletMapRef.current;
-              const proj = projectionRef.current;
-              if (!map || !proj) return;
-              const latLng = proj.locationToLatLng(coord.x, coord.y || 64, coord.z);
-              map.setView(latLng, 5);
-            }}
-          />
+          <DeferredPanel>
+            <LineDetailCard
+              line={highlightedLine}
+              onClose={() => setHighlightedLine(null)}
+              onStationClick={(_name, coord) => {
+                const map = leafletMapRef.current;
+                const proj = projectionRef.current;
+                if (!map || !proj) return;
+                const latLng = proj.locationToLatLng(coord.x, coord.y || 64, coord.z);
+                map.setView(latLng, 5);
+              }}
+            />
+          </DeferredPanel>
         </DraggablePanel>
       )}
 
@@ -859,19 +1092,21 @@ map.on('mousemove', handleMouseMove);
             zIndex={panelZIndexes.pointDetail}
             onFocus={() => bringToFront('pointDetail')}
           >
-            <PointDetailCard
-              selectedPoint={selectedPoint}
-              nearbyStations={nearbyStations}
-              nearbyLandmarks={nearbyLandmarks}
-              lines={lines}
-              onClose={() => setSelectedPoint(null)}
-              onStationClick={handleStationClick}
-              onLandmarkClick={handleLandmarkClick}
-              onLineClick={(line) => {
-                setSelectedPoint(null);
-                handleLineSelect(line);
-              }}
-            />
+            <DeferredPanel>
+              <PointDetailCard
+                selectedPoint={selectedPoint}
+                nearbyStations={nearbyStations}
+                nearbyLandmarks={nearbyLandmarks}
+                lines={lines}
+                onClose={() => setSelectedPoint(null)}
+                onStationClick={handleStationClick}
+                onLandmarkClick={handleLandmarkClick}
+                onLineClick={(line) => {
+                  setSelectedPoint(null);
+                  handleLineSelect(line);
+                }}
+              />
+            </DeferredPanel>
           </DraggablePanel>
         );
       })()}
@@ -887,34 +1122,41 @@ map.on('mousemove', handleMouseMove);
             zIndex={panelZIndexes.playerDetail}
             onFocus={() => bringToFront('playerDetail')}
           >
-            <PlayerDetailCard
-              player={selectedPlayer}
-              nearbyStations={nearbyStations}
-              nearbyLandmarks={nearbyLandmarks}
-              onClose={() => setSelectedPlayer(null)}
-              onStationClick={handleStationClick}
-              onLandmarkClick={handleLandmarkClick}
-            />
+            <DeferredPanel>
+              <PlayerDetailCard
+                player={selectedPlayer}
+                nearbyStations={nearbyStations}
+                nearbyLandmarks={nearbyLandmarks}
+                onClose={() => setSelectedPlayer(null)}
+                onStationClick={handleStationClick}
+                onLandmarkClick={handleLandmarkClick}
+              />
+            </DeferredPanel>
           </DraggablePanel>
         );
       })()}
 
       {/* 右侧图层控制 - 手机端右下角版权上方，桌面端右上角 */}
       <div className="absolute bottom-8 right-2 sm:top-4 sm:bottom-auto sm:right-4 z-[1000]">
-        <LayerControl
-          showRailway={showRailway}
-          showLandmark={showLandmark}
-          showPlayers={showPlayers}
-          showRuleLayers={showRuleLayers}
-          dimBackground={dimBackground}
-          mapStyle={mapStyle}
-          onToggleRailway={setShowRailway}
-          onToggleLandmark={setShowLandmark}
-          onTogglePlayers={setShowPlayers}
-          onToggleRuleLayers={(show) => setShowRuleLayers(show)}
-          onToggleDimBackground={setDimBackground}
-          onToggleMapStyle={setMapStyle}
-        >
+        <div className="flex items-start gap-2">
+          {/* 规则图层分组开关（放在原八个按键组左侧） */}
+          <RuleButtonPanel
+            activeButtonIds={activeRuleButtonIds}
+            onToggle={toggleRuleButton}
+          />
+
+          <LayerControl
+            showRailway={showRailway}
+            showLandmark={showLandmark}
+            showPlayers={showPlayers}
+            dimBackground={dimBackground}
+            mapStyle={mapStyle}
+            onToggleRailway={setShowRailway}
+            onToggleLandmark={setShowLandmark}
+            onTogglePlayers={setShowPlayers}
+            onToggleDimBackground={setDimBackground}
+            onToggleMapStyle={setMapStyle}
+          >
           <MeasurementToolsModule
             mapReady={mapReady}
             leafletMapRef={leafletMapRef}
@@ -924,6 +1166,7 @@ map.on('mousemove', handleMouseMove);
             launcherSlot={(launcher) => <div className="hidden sm:block">{launcher}</div>}
           />
           <MeasuringModule
+            ref={measuringModuleRef}
             mapReady={mapReady}
             leafletMapRef={leafletMapRef}
             projectionRef={projectionRef}
@@ -932,7 +1175,8 @@ map.on('mousemove', handleMouseMove);
             onBecameActive={() => setMeasureToolsCloseSignal(v => v + 1)}
             launcherSlot={(launcher) => <div className="hidden sm:block">{launcher}</div>}
           />
-        </LayerControl>
+          </LayerControl>
+        </div>
       </div>
 
       {/* 路径高亮图层 */}
@@ -956,13 +1200,15 @@ map.on('mousemove', handleMouseMove);
 
       {/* 线路列表页面 */}
       {showLinesPage && (
-        <LinesPage
-          onBack={() => setShowLinesPage(false)}
-          onLineSelect={(line) => {
-            setShowLinesPage(false);
-            handleLineSelect(line);
-          }}
-        />
+        <DeferredPanel>
+          <LinesPage
+            onBack={() => setShowLinesPage(false)}
+            onLineSelect={(line) => {
+              setShowLinesPage(false);
+              handleLineSelect(line);
+            }}
+          />
+        </DeferredPanel>
       )}
 
       {/* 加载进度提示 */}

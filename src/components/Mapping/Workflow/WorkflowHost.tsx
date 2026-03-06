@@ -8,8 +8,25 @@ import AppButton from '@/components/ui/AppButton';
 /** 与 MeasuringModule 内部一致的世界坐标点 */
 export type WorldPoint = { x: number; z: number; y?: number };
 
-/** 目前实现：railway / station；后续可扩展 */
-export type WorkflowKey = 'railway' | 'station';
+/** 目前实现：railway / station / ngf_*；后续可扩展 */
+export type WorkflowKey =
+  | 'railway'
+  | 'station'
+  | 'tpp_point'
+  | 'wrp_point'
+  | 'trp_point'
+  | 'rod_road'
+  | 'ngf_land'
+  | 'ngf_lis'
+  | 'ngf_wtb'
+  | 'ngf_wtr'
+  | 'ngf_bod'
+  | 'adm_dbz_set'
+  | 'adm_plz_plan'
+  | 'adm_line_settlement'
+  | 'adm_point_special'
+  | 'bud_building'
+  | 'flr_unit';
 
 export type WorkflowPreviewKind = 'point' | 'polyline' | 'polygon';
 
@@ -68,6 +85,12 @@ export type WorkflowBridge = {
 
   /** 写入固定测绘图层 */
   commitFeature: (args: WorkflowCommitArgs) => WorkflowCommitResult;
+
+  /**
+   * 读取固定测绘图层的 jsonInfo 列表（可选）。
+   * 用途：工作流内的检索池扩展（例如：目标 Warp 点检索不仅看预挂载数据，也看当前已绘制但未挂载的图层）。
+   */
+  getCommittedLayerJsonInfos?: () => Array<{ subType: FeatureKey; featureInfo: any }>;
 
   /** 退出到“工作流选择页”（由 MeasuringModule 侧实现） */
   exitWorkflowToSelector: () => void;

@@ -4,7 +4,7 @@
  */
 
 import { useState, useRef, useEffect } from 'react';
-import { Navigation, List, HelpCircle, Train, Home, Moon, X, User, Users, Map, Palette, Pencil, Settings, Layers } from 'lucide-react';
+import { Navigation, List, HelpCircle, Train, Home, Moon, X, User, Users, Map, Palette, Pencil, Settings, Filter } from 'lucide-react';
 import type { MapStyle } from '@/lib/cookies';
 import ToolIconButton from '@/components/Toolbar/ToolIconButton';
 import AppButton from '@/components/ui/AppButton';
@@ -12,6 +12,7 @@ import AppCard from '@/components/ui/AppCard';
 
 interface ToolbarProps {
   onNavigationClick: () => void;
+  onAttributeQueryClick: () => void;
   onLinesClick: () => void;
   onPlayersClick: () => void;
   onHelpClick: () => void;
@@ -20,6 +21,7 @@ interface ToolbarProps {
 
 export function Toolbar({
   onNavigationClick,
+  onAttributeQueryClick,
   onLinesClick,
   onPlayersClick,
   onHelpClick,
@@ -40,6 +42,18 @@ export function Toolbar({
       </AppButton>
 
       <div className="w-px h-6 bg-gray-200" />
+
+      {/* 按属性查询 */}
+      <AppButton
+        onClick={onAttributeQueryClick}
+        className="p-2 rounded-lg hover:bg-emerald-50 text-gray-600 hover:text-emerald-600 transition-colors group relative"
+        title="按属性查询"
+      >
+        <Filter className="w-5 h-5" />
+        <span className="absolute -bottom-8 left-1/2 -translate-x-1/2 text-xs bg-gray-800 text-white px-2 py-1 rounded opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap pointer-events-none">
+          按属性查询
+        </span>
+      </AppButton>
 
       {/* 全部线路 */}
       <AppButton
@@ -244,13 +258,11 @@ interface LayerControlProps {
   showRailway: boolean;
   showLandmark: boolean;
   showPlayers: boolean;
-  showRuleLayers?: boolean;
   dimBackground: boolean;
   mapStyle: MapStyle;
   onToggleRailway: (show: boolean) => void;
   onToggleLandmark: (show: boolean) => void;
   onTogglePlayers: (show: boolean) => void;
-  onToggleRuleLayers?: (show: boolean) => void;
   onToggleDimBackground: (dim: boolean) => void;
   onToggleMapStyle: (style: MapStyle) => void;
   children?: React.ReactNode;
@@ -260,13 +272,11 @@ export function LayerControl({
   showRailway,
   showLandmark,
   showPlayers,
-  showRuleLayers,
   dimBackground,
   mapStyle,
   onToggleRailway,
   onToggleLandmark,
   onTogglePlayers,
-  onToggleRuleLayers,
   onToggleDimBackground,
   onToggleMapStyle,
   children,
@@ -303,18 +313,7 @@ export function LayerControl({
           onClick={() => onTogglePlayers(!showPlayers)}
         />
 
-        {/* 规则图层 */}
-        {typeof showRuleLayers === 'boolean' && onToggleRuleLayers && (
-          <div className="hidden sm:block">
-            <ToolIconButton
-              label="规则"
-              icon={<Layers className="w-5 h-5" />}
-              active={showRuleLayers}
-              tone="blue"
-              onClick={() => onToggleRuleLayers(!showRuleLayers)}
-            />
-          </div>
-        )}
+        {/* 规则图层分组开关已独立为左侧面板（Rules/ButtonRule） */}
       </div>
 
       <div className="h-px bg-gray-200" />

@@ -16,6 +16,7 @@ export const RULE_DATA_SOURCES: Record<string, WorldRuleDataSource> = {
   zth: {
     baseUrl: '/data/JSON',
     files: [
+    'GLLD.json',
     'EXchange_build.json',
     'ZRT13_01B.json',
     'ZRT13_01B_D.json',
@@ -60,12 +61,18 @@ export const RULE_DATA_SOURCES: Record<string, WorldRuleDataSource> = {
     'ZRT7_Stas.json',
     'ZRTL1_01A.json',
     'ZRTL1_01B.json',
-    'test.json'
-
+    'test.json',
+    'H7 A 海华北-会展中心 251231.json',
+    'ALL_20260128.json',
+    'Warptest.json',
+    'TPPtest.json',
+    '传送.json',
+    'ZSGS.json',
+    'ALL_20260226.json',
+    'ALL_20260228_HH.json'
     ],
   },
 
-  /** 其他世界：先留空，避免误报 */
   eden: { baseUrl: '/data/Mapping/eden', files: [] },
   naraku: { baseUrl: '/data/Mapping/naraku', files: [] },
   houtu: { baseUrl: '/data/Mapping/houtu', files: [] },
