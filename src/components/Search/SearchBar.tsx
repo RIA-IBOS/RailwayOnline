@@ -11,7 +11,11 @@ import AppButton from '@/components/ui/AppButton';
 import AppCard from '@/components/ui/AppCard';
 import type { FeatureRecord } from '@/components/Rules/renderRules';
 import { pickIdFieldValue } from '@/components/Rules/renderRules';
-import { getRuleSearchPool } from '@/components/Rules/ruleSearchRegistry';
+import {
+  getRuleSearchPool,
+  getRuleSearchPoolUpdatedAt,
+  subscribeRuleSearchPool,
+} from '@/components/Rules/ruleSearchRegistry';
 import { loadRailNewIndex, passLineBooleanFilters, type RailNewIndex } from '@/components/Navigation/railNewIndex';
 import {
   isRuleBlacklisted,
@@ -126,6 +130,14 @@ export function SearchBar({ stations, landmarks, lines, worldId, onSelect, onLin
   const inputRef = useRef<HTMLInputElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
+  const [rulePoolUpdatedAt, setRulePoolUpdatedAt] = useState(() => getRuleSearchPoolUpdatedAt(worldId));
+
+  useEffect(() => {
+    setRulePoolUpdatedAt(getRuleSearchPoolUpdatedAt(worldId));
+    return subscribeRuleSearchPool(worldId, (updatedAt) => {
+      setRulePoolUpdatedAt(updatedAt);
+    });
+  }, [worldId]);
 
   // 站场/站台/铁路新结构索引：用于“包含线路”与 RLE 颜色条。
   // - 采用 railNewIndex 的内部缓存，避免重复 fetch。
@@ -427,7 +439,7 @@ export function SearchBar({ stations, landmarks, lines, worldId, onSelect, onLin
 
     // 限制结果数量
     setResults(finalResults.slice(0, 35));
-  }, [query, stations, landmarks, lines, worldId]);
+  }, [query, stations, landmarks, lines, worldId, rulePoolUpdatedAt]);
 
   // 点击外部关闭
   useEffect(() => {

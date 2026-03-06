@@ -493,7 +493,7 @@ const handleRouteFound = useCallback((route: RouteHighlightData | Array<{ coord:
     const coords = route.map(p => p.coord).filter(Boolean);
     rh = coords.length >= 2 ? { styledSegments: [{ kind: 'generic', coords }] } : null;
   } else {
-    rh = route;
+    rh = route?.styledSegments?.length ? route : null;
   }
 
   setRouteHighlight(rh);

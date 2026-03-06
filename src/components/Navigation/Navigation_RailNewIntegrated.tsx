@@ -35,6 +35,7 @@
 
 import type { Coordinate } from '@/types';
 import { RULE_DATA_SOURCES, type WorldRuleDataSource } from '@/components/Rules/ruleDataSources';
+import { pickIdFieldValue } from '@/components/Rules/renderRules';
 
 // ------------------------------
 // 公共输出类型：供 NavigationPanel / RouteHighlightLayer 使用
@@ -619,9 +620,99 @@ type RuleLoadOptions = Pick<NavigationRailComputeOptions, 'dataSourceOverride' |
   strict?: boolean;
 };
 
-function makeRuleCacheKey(wid: string, merged: WorldRuleDataSource): string {
+const TEMP_RULE_SOURCES_KEY = 'ria_temp_rule_sources_v1';
+const TEMP_RULE_SOURCES_REV_KEY = 'ria_temp_rule_sources_v1_rev';
+const TEMP_RULE_OVERRIDE_IDS_KEY = 'ria_temp_rule_override_ids_v1';
+
+type TempRuleSource = {
+  uid: string;
+  worldId: string;
+  enabled: boolean;
+  items: any[];
+};
+
+type TempRuleCacheMeta = {
+  enabledTemps: TempRuleSource[];
+  overrideIds: Set<string>;
+  tempRev: string;
+  tempHash: string;
+  overrideHash: string;
+};
+
+function readTempSources(worldId: string): TempRuleSource[] {
+  try {
+    const raw = localStorage.getItem(TEMP_RULE_SOURCES_KEY);
+    if (!raw) return [];
+    const obj = JSON.parse(raw);
+    const list = (obj?.[worldId] ?? []) as any[];
+    if (!Array.isArray(list)) return [];
+    return list
+      .filter((x) => x && typeof x === 'object')
+      .map((x) => ({
+        uid: String((x as any).uid ?? ''),
+        worldId: String((x as any).worldId ?? worldId),
+        enabled: Boolean((x as any).enabled),
+        items: Array.isArray((x as any).items) ? (x as any).items : [],
+      }))
+      .filter((x) => x.uid && x.worldId === worldId);
+  } catch {
+    return [];
+  }
+}
+
+function readTempOverrideIds(worldId: string): Set<string> {
+  try {
+    const raw = localStorage.getItem(TEMP_RULE_OVERRIDE_IDS_KEY);
+    if (!raw) return new Set();
+    const obj = JSON.parse(raw);
+    const list = (obj?.[worldId] ?? []) as any[];
+    if (!Array.isArray(list)) return new Set();
+    return new Set(list.map((x) => String(x ?? '').trim()).filter(Boolean));
+  } catch {
+    return new Set();
+  }
+}
+
+function readTempSourcesRev(): string {
+  try {
+    return localStorage.getItem(TEMP_RULE_SOURCES_REV_KEY) ?? '';
+  } catch {
+    return '';
+  }
+}
+
+function hashString(s: string): string {
+  let h = 5381;
+  for (let i = 0; i < s.length; i++) {
+    h = ((h << 5) + h) ^ s.charCodeAt(i);
+  }
+  return String(h >>> 0);
+}
+
+function getTempRuleCacheMeta(worldId: string): TempRuleCacheMeta {
+  const enabledTemps = readTempSources(worldId).filter((t) => t.enabled);
+  const tempRev = enabledTemps.length > 0 ? readTempSourcesRev() : '';
+  const tempHash = (() => {
+    try {
+      return hashString(JSON.stringify(enabledTemps.map((t) => ({ uid: t.uid, n: t.items?.length ?? 0 }))));
+    } catch {
+      return hashString('');
+    }
+  })();
+  const overrideIds = enabledTemps.length > 0 ? readTempOverrideIds(worldId) : new Set<string>();
+  const overrideHash = enabledTemps.length > 0 ? hashString(JSON.stringify(Array.from(overrideIds).sort())) : hashString('');
+  return { enabledTemps, overrideIds, tempRev, tempHash, overrideHash };
+}
+
+function pickRawRuleId(item: any): string {
+  const cls = String(item?.Class ?? item?.class ?? '').trim();
+  const { idValue } = pickIdFieldValue(item, cls);
+  return String(idValue ?? '').trim();
+}
+
+function makeRuleCacheKey(wid: string, merged: WorldRuleDataSource, tempMeta: TempRuleCacheMeta): string {
   const files = Array.isArray(merged.files) ? merged.files : [];
-  return `${wid}::${merged.baseUrl ?? ''}::${files.join('|')}`;
+  return `${wid}::${merged.baseUrl ?? ''}::${files.join('|')}::temp=${tempMeta.tempHash}::rev=${tempMeta.tempRev}::ovr=${tempMeta.overrideHash}`;
 }
 
 function resolveRuleSource(worldId: string, opt: RuleLoadOptions) {
@@ -633,12 +724,13 @@ function resolveRuleSource(worldId: string, opt: RuleLoadOptions) {
     files: opt.filesOverride ?? opt.dataSourceOverride?.files ?? base?.files ?? [],
   };
 
-  const cacheKey = makeRuleCacheKey(wid, merged);
-  return { wid, merged, cacheKey };
+  const tempMeta = getTempRuleCacheMeta(wid);
+  const cacheKey = makeRuleCacheKey(wid, merged, tempMeta);
+  return { wid, merged, cacheKey, tempMeta };
 }
 
 async function loadRuleItems(worldId: string, opt: RuleLoadOptions): Promise<any[]> {
-  const { wid, merged, cacheKey } = resolveRuleSource(worldId, opt);
+  const { wid, merged, cacheKey, tempMeta } = resolveRuleSource(worldId, opt);
 
   if (opt.strict && merged.files.length === 0) {
     throw new Error(`RULE_DATA_SOURCES[${wid}] 未配置 files（worldId=${worldId} -> ${wid}），无法加载 STB/STA/PLF/RLE`);
@@ -690,10 +782,18 @@ async function loadRuleItems(worldId: string, opt: RuleLoadOptions): Promise<any
 
     for (const arr of results) {
       if (arr.length > 0) loadedAnyFile = true;
-      for (const it of arr) items.push(it);
+      for (const it of arr) {
+        const id = pickRawRuleId(it);
+        if (tempMeta.overrideIds.size > 0 && id && tempMeta.overrideIds.has(id)) continue;
+        items.push(it);
+      }
     }
 
-    if (opt.strict && !loadedAnyFile) {
+    for (const src of tempMeta.enabledTemps) {
+      for (const it of src.items ?? []) items.push(it);
+    }
+
+    if (opt.strict && !loadedAnyFile && items.length === 0) {
       throw new Error(
         `未能从任何文件加载到 Rule JSON（worldId=${worldId} -> ${wid}）。` +
           `请检查 baseUrl=${merged.baseUrl} 与 files 是否 404/路径不一致。`

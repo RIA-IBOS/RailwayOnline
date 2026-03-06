@@ -56,7 +56,11 @@ import type { RouteHighlightData, RouteStyledSegment, RouteStationMarker } from 
 import AppButton from '@/components/ui/AppButton';
 import AppCard from '@/components/ui/AppCard';
 
-import { getRuleSearchPool } from '@/components/Rules/ruleSearchRegistry';
+import {
+  getRuleSearchPool,
+  getRuleSearchPoolUpdatedAt,
+  subscribeRuleSearchPool,
+} from '@/components/Rules/ruleSearchRegistry';
 import type { FeatureRecord } from '@/components/Rules/renderRules';
 import { formatGridNumber, snapWorldPointByMode } from '@/components/Mapping/GridSnapModeSwitch';
 import {
@@ -916,6 +920,7 @@ useEffect(() => {
       setResultLegacy(null);
       setResultRailNew(null);
       setResultTeleportNew(null);
+      setResultRoad(null);
     };
     window.addEventListener('ria:mapClickWorldPoint', handler as any);
     return () => window.removeEventListener('ria:mapClickWorldPoint', handler as any);
@@ -947,6 +952,14 @@ useEffect(() => {
   }, [hubReturnPoints, returnPointId]);
 
   const [railNewStaBuildingItems, setRailNewStaBuildingItems] = useState<SearchItem[]>([]);
+  const [rulePoolUpdatedAt, setRulePoolUpdatedAt] = useState(() => getRuleSearchPoolUpdatedAt(worldId));
+
+  useEffect(() => {
+    setRulePoolUpdatedAt(getRuleSearchPoolUpdatedAt(worldId));
+    return subscribeRuleSearchPool(worldId, (updatedAt) => {
+      setRulePoolUpdatedAt(updatedAt);
+    });
+  }, [worldId]);
 
 useEffect(() => {
   let alive = true;
@@ -991,7 +1004,7 @@ useEffect(() => {
   return () => {
     alive = false;
   };
-}, [worldId]);
+}, [worldId, rulePoolUpdatedAt]);
 
 
   // rail_new：每段展开状态
@@ -1030,7 +1043,7 @@ useEffect(() => {
       // ignore
     }
     return m;
-  }, [worldId]);
+  }, [worldId, rulePoolUpdatedAt]);
 
   const formatLineName = (lineId: string): string => {
     const line = lines.find((l) => l.lineId === lineId);
@@ -1111,7 +1124,7 @@ useEffect(() => {
     }
 
     return items;
-  }, [stations, landmarks, players, railNewStaBuildingItems, worldId]);
+  }, [stations, landmarks, players, railNewStaBuildingItems, worldId, rulePoolUpdatedAt]);
 
   const railwayGraph = useMemo(() => buildRailwayGraph(lines), [lines]);
   const toriiList = useMemo(() => extractToriiList(landmarks), [landmarks]);
@@ -1132,9 +1145,15 @@ useEffect(() => {
     setExpandedRailLegs((prev) => ({ ...prev, [key]: !prev[key] }));
   };
 
+  const clearRoutePreview = useCallback(() => {
+    onRouteFound?.({ styledSegments: [] });
+  }, [onRouteFound]);
+
   // 搜索
   const handleSearch = async () => {
     if (!startPoint || !endPoint) return;
+
+    clearRoutePreview();
 
     const isSameLocation = startPoint.coord.x === endPoint.coord.x && startPoint.coord.z === endPoint.coord.z;
     if (isSameLocation) {
