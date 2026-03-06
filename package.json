@@ -2,6 +2,7 @@
   "name": "ria-railway-online",
   "private": true,
   "version": "0.1.0",
+  "license": "RPL-1.5",
   "type": "module",
   "scripts": {
     "dev": "vite",
